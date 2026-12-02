@@ -1,6 +1,6 @@
 import { fromNodeHeaders } from "better-auth/node";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { auth } from "../lib/auth.js";
+import { auth } from "@/lib/auth.js";
 
 export async function requireAuth(request: FastifyRequest, reply: FastifyReply) {
   try {

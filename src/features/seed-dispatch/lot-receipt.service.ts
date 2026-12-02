@@ -42,7 +42,7 @@ async function loadLotContext(lotId: string) {
     where: eq(dispatchRequisitions.id, lotId),
     with: {
       dispatch: true,
-      requisition: {
+      contract: {
         with: {
           farmer: true,
         },
@@ -80,7 +80,7 @@ export async function sendLotReceiptOtp(lotId: string) {
       );
     }
 
-    const mobileNumber = lot.requisition.farmer.mobileNumber.trim();
+    const mobileNumber = lot.contract.farmer.mobileNumber.trim();
     if (!mobileNumber) {
       throw new LotReceiptFlowError("no_mobile", "This farmer has no mobile number on file.");
     }
@@ -121,7 +121,7 @@ export async function confirmLotReceipt(lotId: string, otp: string, userId: stri
     if (lot.status === "RECEIVED") {
       return {
         alreadyReceived: true as const,
-        farmerId: lot.requisition.farmerId,
+        farmerId: lot.contract.farmerId,
       };
     }
 
@@ -132,7 +132,7 @@ export async function confirmLotReceipt(lotId: string, otp: string, userId: stri
       );
     }
 
-    const mobileNumber = lot.requisition.farmer.mobileNumber.trim();
+    const mobileNumber = lot.contract.farmer.mobileNumber.trim();
     if (!mobileNumber) {
       throw new LotReceiptFlowError("no_mobile", "This farmer has no mobile number on file.");
     }
@@ -180,8 +180,8 @@ export async function confirmLotReceipt(lotId: string, otp: string, userId: stri
 
       await creditFarmerStockFromLot(tx, {
         dispatchRequisitionId: lotId,
-        farmerId: lot.requisition.farmerId,
-        varietyId: lot.requisition.varietyId,
+        farmerId: lot.contract.farmerId,
+        varietyId: lot.contract.varietyId,
       });
 
       const pendingSibling = await tx.query.dispatchRequisitions.findFirst({
@@ -200,7 +200,7 @@ export async function confirmLotReceipt(lotId: string, otp: string, userId: stri
     });
 
     return {
-      farmerId: lot.requisition.farmerId,
+      farmerId: lot.contract.farmerId,
     };
   });
 }

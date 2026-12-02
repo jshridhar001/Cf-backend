@@ -5,6 +5,7 @@ import type {
   UpdateTuberSizeBody,
 } from "@/features/master/tuber-size/tuber-size.schema.js";
 import { tuberSizesService } from "@/features/master/tuber-size/tuber-size.service.js";
+import { isUniqueViolation } from "@/lib/postgres-errors.js";
 
 // --- READ ---
 export async function getAllTuberSizes(_request: FastifyRequest, reply: FastifyReply) {
@@ -20,8 +21,8 @@ export async function createTuberSize(
   try {
     const newTuberSize = await tuberSizesService.createTuberSize(request.body.name);
     return reply.status(201).send({ success: true, data: newTuberSize });
-  } catch (error: any) {
-    if (error.code === "23505") {
+  } catch (error: unknown) {
+    if (isUniqueViolation(error)) {
       return reply
         .status(409)
         .send({ success: false, error: "A tuber size with this name already exists." });
@@ -51,8 +52,8 @@ export async function updateTuberSize(
     }
 
     return reply.send({ success: true, data: updatedTuberSize });
-  } catch (error: any) {
-    if (error.code === "23505") {
+  } catch (error: unknown) {
+    if (isUniqueViolation(error)) {
       return reply.status(409).send({ success: false, error: "Tuber size name already taken." });
     }
     throw error;

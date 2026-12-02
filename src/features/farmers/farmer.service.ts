@@ -15,12 +15,12 @@ import {
   varieties,
   villages,
 } from "@/db/schema/masters.js";
+import { seedContracts } from "@/db/schema/seed-contract.js";
 import {
   dispatches,
   dispatchRequisitionSizeLines,
   dispatchRequisitions,
 } from "@/db/schema/seed-dispatch.js";
-import { seedRequisitions } from "@/db/schema/seed-requisition.js";
 import type { CreateFarmerBody, FarmerReportQuery } from "@/features/farmers/farmer.schema.js";
 import { buildFarmerSeedReportRow } from "@/features/farmers/farmer-report.js";
 
@@ -96,12 +96,12 @@ export const farmersService = {
       orderBy: [asc(farmers.name)],
       with: {
         ...farmerAddressWith,
-        seedRequisitions: {
-          orderBy: (seedRequisitions, { desc }) => [desc(seedRequisitions.createdAt)],
+        seedContracts: {
+          orderBy: (seedContracts, { desc }) => [desc(seedContracts.createdAt)],
           with: {
             variety: true,
-            deliveries: {
-              orderBy: (deliveries, { asc }) => [asc(deliveries.deliveryDate)],
+            requisitions: {
+              orderBy: (requisitions, { asc }) => [asc(requisitions.deliveryDate)],
             },
           },
         },
@@ -271,12 +271,12 @@ export const farmersService = {
 
     const requisitionQuery = db
       .select({
-        requisitionId: seedRequisitions.id,
-        status: seedRequisitions.status,
-        requisitionDate: seedRequisitions.requisitionDate,
-        contractDate: seedRequisitions.contractDate,
-        requestedBags: seedRequisitions.requestedBags,
-        requestedAcres: seedRequisitions.requestedAcres,
+        requisitionId: seedContracts.id,
+        status: seedContracts.status,
+        requisitionDate: seedContracts.requisitionDate,
+        contractDate: seedContracts.contractDate,
+        requestedBags: seedContracts.requestedBags,
+        requestedAcres: seedContracts.requestedAcres,
         farmerId: farmers.id,
         farmerName: farmers.name,
         accountNumber: farmers.accountNumber,
@@ -290,12 +290,12 @@ export const farmersService = {
         expectedSizeName: expectedSeedSizes.name,
         expectedSeedBagsPerAcre: expectedSeedSizes.seedBagsPerAcre,
       })
-      .from(seedRequisitions)
-      .innerJoin(farmers, eq(seedRequisitions.farmerId, farmers.id))
+      .from(seedContracts)
+      .innerJoin(farmers, eq(seedContracts.farmerId, farmers.id))
       .innerJoin(stations, eq(farmers.stationId, stations.id))
-      .innerJoin(varieties, eq(seedRequisitions.varietyId, varieties.id))
+      .innerJoin(varieties, eq(seedContracts.varietyId, varieties.id))
       .leftJoin(farmerFamilies, eq(farmers.familyId, farmerFamilies.id))
-      .leftJoin(expectedSeedSizes, eq(seedRequisitions.expectedSizeId, expectedSeedSizes.id));
+      .leftJoin(expectedSeedSizes, eq(seedContracts.expectedSizeId, expectedSeedSizes.id));
 
     const filteredRequisitions = requisitionWhere
       ? requisitionQuery.where(requisitionWhere)
@@ -303,7 +303,7 @@ export const farmersService = {
 
     const sizeQuery = db
       .select({
-        requisitionId: dispatchRequisitions.requisitionId,
+        requisitionId: dispatchRequisitions.contractId,
         sizeId: seedSizes.id,
         sizeName: seedSizes.name,
         seedBagsPerAcre: seedSizes.seedBagsPerAcre,
@@ -316,11 +316,11 @@ export const farmersService = {
       )
       .innerJoin(dispatches, eq(dispatchRequisitions.dispatchId, dispatches.id))
       .innerJoin(seedSizes, eq(dispatchRequisitionSizeLines.sizeId, seedSizes.id))
-      .innerJoin(seedRequisitions, eq(dispatchRequisitions.requisitionId, seedRequisitions.id))
-      .innerJoin(farmers, eq(seedRequisitions.farmerId, farmers.id))
+      .innerJoin(seedContracts, eq(dispatchRequisitions.contractId, seedContracts.id))
+      .innerJoin(farmers, eq(seedContracts.farmerId, farmers.id))
       .where(sizeWhere)
       .groupBy(
-        dispatchRequisitions.requisitionId,
+        dispatchRequisitions.contractId,
         seedSizes.id,
         seedSizes.name,
         seedSizes.seedBagsPerAcre,
@@ -331,8 +331,8 @@ export const farmersService = {
         asc(farmers.name),
         asc(farmers.accountNumber),
         asc(varieties.name),
-        asc(seedRequisitions.contractDate),
-        asc(seedRequisitions.id),
+        asc(seedContracts.contractDate),
+        asc(seedContracts.id),
       ),
       sizeQuery,
     ]);
@@ -390,9 +390,9 @@ export const farmersService = {
 function reportConditions(query: FarmerReportQuery): SQL[] {
   const conditions: SQL[] = [];
   if (query.stationId) conditions.push(eq(farmers.stationId, query.stationId));
-  if (query.farmerId) conditions.push(eq(seedRequisitions.farmerId, query.farmerId));
-  if (query.varietyId) conditions.push(eq(seedRequisitions.varietyId, query.varietyId));
-  if (query.status) conditions.push(eq(seedRequisitions.status, query.status));
+  if (query.farmerId) conditions.push(eq(seedContracts.farmerId, query.farmerId));
+  if (query.varietyId) conditions.push(eq(seedContracts.varietyId, query.varietyId));
+  if (query.status) conditions.push(eq(seedContracts.status, query.status));
   return conditions;
 }
 

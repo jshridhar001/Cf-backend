@@ -5,6 +5,7 @@ import type {
   UpdateGenerationBody,
 } from "@/features/master/generations/generations.schema.js";
 import { generationsService } from "@/features/master/generations/generations.service.js";
+import { isUniqueViolation } from "@/lib/postgres-errors.js";
 
 // --- READ ---
 export async function getAllGenerations(_request: FastifyRequest, reply: FastifyReply) {
@@ -20,9 +21,9 @@ export async function createGeneration(
   try {
     const newGeneration = await generationsService.createGeneration(request.body.name);
     return reply.status(201).send({ success: true, data: newGeneration });
-  } catch (error: any) {
+  } catch (error: unknown) {
     // Handle Postgres unique constraint violation
-    if (error.code === "23505") {
+    if (isUniqueViolation(error)) {
       return reply
         .status(409)
         .send({ success: false, error: "A generation with this name already exists." });
@@ -47,8 +48,8 @@ export async function updateGeneration(
     }
 
     return reply.send({ success: true, data: updatedGeneration });
-  } catch (error: any) {
-    if (error.code === "23505") {
+  } catch (error: unknown) {
+    if (isUniqueViolation(error)) {
       return reply.status(409).send({ success: false, error: "Generation name already taken." });
     }
     throw error;

@@ -70,31 +70,23 @@ export function sumAcresFromBagLines(lines: BagLineWithStandard[]): number {
   );
 }
 
-export function getAcresConsumedByOtherLines(lines: BagLineWithStandard[]): number {
+function getAcresConsumedByOtherLines(lines: BagLineWithStandard[]): number {
   return sumAcresFromBagLines(lines);
 }
 
-export function getAvailableAcresForLine(remainingAcres: number, otherAcres: number): number {
+function getAvailableAcresForLine(remainingAcres: number, otherAcres: number): number {
   return Math.max(0, roundDecimal(remainingAcres - otherAcres));
 }
 
-export function getMaxBagsForAvailableAcres(availableAcres: number, bagsPerAcre: number): number {
+function getMaxBagsForAvailableAcres(availableAcres: number, bagsPerAcre: number): number {
   if (bagsPerAcre <= 0 || availableAcres <= 0) return 0;
   return roundBags(availableAcres * bagsPerAcre);
 }
 
-export function isAcresDispatchWithinTolerance(
-  consumedAcres: number,
-  remainingAcres: number,
-): boolean {
+function isAcresDispatchWithinTolerance(consumedAcres: number, remainingAcres: number): boolean {
   if (consumedAcres <= remainingAcres + ACRES_TOLERANCE) return true;
   const overshoot = roundDecimal(consumedAcres - remainingAcres);
   return overshoot > 0 && overshoot <= BAG_ROUNDING_ACRES_OVERSHOOT;
-}
-
-/** Remaining acres after consume — never negative. */
-export function remainingAcresAfterConsume(remainingAcres: number, consumedAcres: number): number {
-  return Math.max(0, roundDecimal(remainingAcres - consumedAcres));
 }
 
 /**

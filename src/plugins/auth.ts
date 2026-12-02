@@ -1,7 +1,7 @@
 import { fromNodeHeaders } from "better-auth/node";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import fp from "fastify-plugin";
-import { auth } from "../lib/auth.js";
+import { auth } from "@/lib/auth.js";
 
 export const authPlugin = fp(async (fastify: FastifyInstance) => {
   fastify.route({

@@ -5,6 +5,7 @@ import type {
   VarietyIdParam,
 } from "@/features/master/varieties/varieties.schema.js";
 import { varietiesService } from "@/features/master/varieties/varieties.service.js";
+import { isUniqueViolation } from "@/lib/postgres-errors.js";
 
 // --- READ ---
 export async function getAllVarieties(_request: FastifyRequest, reply: FastifyReply) {
@@ -20,9 +21,9 @@ export async function createVariety(
   try {
     const newVariety = await varietiesService.createVariety(request.body.name);
     return reply.status(201).send({ success: true, data: newVariety });
-  } catch (error: any) {
+  } catch (error: unknown) {
     // Handle Postgres unique constraint violation
-    if (error.code === "23505") {
+    if (isUniqueViolation(error)) {
       return reply
         .status(409)
         .send({ success: false, error: "A variety with this name already exists." });
@@ -47,8 +48,8 @@ export async function updateVariety(
     }
 
     return reply.send({ success: true, data: updatedVariety });
-  } catch (error: any) {
-    if (error.code === "23505") {
+  } catch (error: unknown) {
+    if (isUniqueViolation(error)) {
       return reply.status(409).send({ success: false, error: "Variety name already taken." });
     }
     throw error;

@@ -11,7 +11,7 @@ import {
   stations,
   villages,
 } from "@/db/schema/masters.js";
-import { seedRequisitions } from "@/db/schema/seed-requisition.js";
+import { seedContracts } from "@/db/schema/seed-contract.js";
 
 // --- Enums ---
 export const farmerAccountTypeEnum = pgEnum("farmer_account_type", [
@@ -91,7 +91,7 @@ export const farmerFamiliesRelations = relations(farmerFamilies, ({ many }) => (
 }));
 
 export const farmersRelations = relations(farmers, ({ one, many }) => ({
-  seedRequisitions: many(seedRequisitions),
+  seedContracts: many(seedContracts),
   family: one(farmerFamilies, {
     fields: [farmers.familyId],
     references: [farmerFamilies.id],

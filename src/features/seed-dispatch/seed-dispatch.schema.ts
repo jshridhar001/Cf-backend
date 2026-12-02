@@ -15,8 +15,8 @@ const sizeLineSchema = z.object({
 });
 
 const dispatchStopSchema = z.object({
+  contractId: z.string().uuid("Invalid seed contract ID"),
   requisitionId: z.string().uuid("Invalid seed requisition ID"),
-  deliveryId: z.string().uuid("Invalid delivery ID"),
   sizeLines: z.array(sizeLineSchema).min(1, "Each stop needs at least one size line"),
 });
 
@@ -35,17 +35,17 @@ export const createDispatchBodySchema = z
     requisitions: z.array(dispatchStopSchema).min(1, "Add at least one requisition stop"),
   })
   .superRefine((data, ctx) => {
-    const deliveryIds = new Set<string>();
+    const requisitionIds = new Set<string>();
 
     data.requisitions.forEach((stop, stopIndex) => {
-      if (deliveryIds.has(stop.deliveryId)) {
+      if (requisitionIds.has(stop.requisitionId)) {
         ctx.addIssue({
           code: "custom",
-          message: "Each approved delivery can appear only once on a dispatch",
-          path: ["requisitions", stopIndex, "deliveryId"],
+          message: "Each approved seed requisition can appear only once on a dispatch",
+          path: ["requisitions", stopIndex, "requisitionId"],
         });
       }
-      deliveryIds.add(stop.deliveryId);
+      requisitionIds.add(stop.requisitionId);
 
       const lineKeys = new Set<string>();
       stop.sizeLines.forEach((line, lineIndex) => {

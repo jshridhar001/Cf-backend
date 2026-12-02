@@ -5,7 +5,7 @@ import type {
   UpdateFacilityBody,
 } from "@/features/master/facilities/facilites.schema.js";
 import { facilitiesService } from "@/features/master/facilities/facilities.service.js";
-import { isForeignKeyViolation } from "@/lib/postgres-errors.js";
+import { isForeignKeyViolation, isUniqueViolation } from "@/lib/postgres-errors.js";
 
 const facilityInUseMessage =
   "This facility is still used by dispatch records and cannot be deleted.";
@@ -24,8 +24,8 @@ export async function createFacility(
   try {
     const newFacility = await facilitiesService.createFacility(request.body);
     return reply.status(201).send({ success: true, data: newFacility });
-  } catch (error: any) {
-    if (error.code === "23505") {
+  } catch (error: unknown) {
+    if (isUniqueViolation(error)) {
       return reply
         .status(409)
         .send({ success: false, error: "A facility with this name already exists." });
@@ -47,8 +47,8 @@ export async function updateFacility(
     }
 
     return reply.send({ success: true, data: updatedFacility });
-  } catch (error: any) {
-    if (error.code === "23505") {
+  } catch (error: unknown) {
+    if (isUniqueViolation(error)) {
       return reply.status(409).send({ success: false, error: "Facility name already taken." });
     }
     throw error;

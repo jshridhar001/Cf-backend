@@ -1,4 +1,4 @@
-import { sendEmail } from "./send-email.js";
+import { sendEmail } from "@/lib/emails/send-email.js";
 
 export async function sendVerificationEmail(email: string, verifyUrl: string) {
   const html = `

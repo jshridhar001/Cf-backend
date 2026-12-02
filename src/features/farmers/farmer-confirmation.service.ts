@@ -1,8 +1,8 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db/index.js";
 import { farmers } from "@/db/schema/farmer.js";
+import { seedContracts } from "@/db/schema/seed-contract.js";
 import { dispatches, dispatchRequisitions } from "@/db/schema/seed-dispatch.js";
-import { seedRequisitions } from "@/db/schema/seed-requisition.js";
 import {
   CONFIRMATION_OTP_RESEND_COOLDOWN_SECONDS,
   cooldownRemainingSeconds,
@@ -75,9 +75,9 @@ async function loadLots(farmerId: string) {
       receivedAt: dispatchRequisitions.receivedAt,
     })
     .from(dispatchRequisitions)
-    .innerJoin(seedRequisitions, eq(dispatchRequisitions.requisitionId, seedRequisitions.id))
+    .innerJoin(seedContracts, eq(dispatchRequisitions.contractId, seedContracts.id))
     .innerJoin(dispatches, eq(dispatchRequisitions.dispatchId, dispatches.id))
-    .where(eq(seedRequisitions.farmerId, farmerId));
+    .where(eq(seedContracts.farmerId, farmerId));
 }
 
 function readConfigOrThrow() {

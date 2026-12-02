@@ -5,12 +5,13 @@ import { db } from "@/db/index.js";
 import { user } from "@/db/schema/access-control.js";
 import { farmers } from "@/db/schema/farmer.js";
 import { varieties } from "@/db/schema/masters.js";
+import { seedContracts } from "@/db/schema/seed-contract.js";
 import {
   dispatches,
   dispatchRequisitionSizeLines,
   dispatchRequisitions,
 } from "@/db/schema/seed-dispatch.js";
-import { seedRequisitionDeliveries, seedRequisitions } from "@/db/schema/seed-requisition.js";
+import { seedRequisitions } from "@/db/schema/seed-requisition.js";
 
 const VARIETY_NAME = "Himalini";
 const FARMERS_WITH_REQUISITIONS = 4;
@@ -67,13 +68,14 @@ export async function seedRequisitionsData() {
   await db.delete(dispatchRequisitions);
   await db.delete(dispatches);
   await db.delete(seedRequisitions);
+  await db.delete(seedContracts);
 
   const contractDate = new Date("2026-09-01T00:00:00.000Z");
   const approvedAt = new Date("2026-09-10T00:00:00.000Z");
   const rejectedAt = new Date("2026-09-12T00:00:00.000Z");
 
   const inserted = await db
-    .insert(seedRequisitions)
+    .insert(seedContracts)
     .values(
       farmersToSeed.map((farmer, index) => {
         const request = REQUESTS[index % REQUESTS.length];
@@ -115,22 +117,22 @@ export async function seedRequisitionsData() {
       }),
     )
     .returning({
-      id: seedRequisitions.id,
-      farmerId: seedRequisitions.farmerId,
-      status: seedRequisitions.status,
-      requestedBags: seedRequisitions.requestedBags,
-      requestedAcres: seedRequisitions.requestedAcres,
+      id: seedContracts.id,
+      farmerId: seedContracts.farmerId,
+      status: seedContracts.status,
+      requestedBags: seedContracts.requestedBags,
+      requestedAcres: seedContracts.requestedAcres,
     });
 
   const firstDeliveryDate = new Date("2026-10-01T00:00:00.000Z");
   const secondDeliveryDate = new Date("2026-10-15T00:00:00.000Z");
 
-  await db.insert(seedRequisitionDeliveries).values(
+  await db.insert(seedRequisitions).values(
     inserted.flatMap(
       (
-        requisition,
+        contract,
       ): Array<{
-        requisitionId: string;
+        contractId: string;
         deliveryDate: Date;
         bags: number | null;
         acres: string | null;
@@ -142,7 +144,7 @@ export async function seedRequisitionsData() {
         rejectionRemarks: string | null;
       }> => {
         const decision =
-          requisition.status === "APPROVED"
+          contract.status === "APPROVED"
             ? {
                 status: "APPROVED" as const,
                 approvedById: existingUser.id,
@@ -151,7 +153,7 @@ export async function seedRequisitionsData() {
                 rejectedAt: null,
                 rejectionRemarks: null,
               }
-            : requisition.status === "REJECTED"
+            : contract.status === "REJECTED"
               ? {
                   status: "REJECTED" as const,
                   approvedById: null,
@@ -169,19 +171,19 @@ export async function seedRequisitionsData() {
                   rejectionRemarks: null,
                 };
 
-        if (requisition.requestedBags != null) {
-          const firstBags = requisition.requestedBags >= 20 ? 5 : 1;
-          const secondBags = requisition.requestedBags >= 30 ? 8 : 4;
+        if (contract.requestedBags != null) {
+          const firstBags = contract.requestedBags >= 20 ? 5 : 1;
+          const secondBags = contract.requestedBags >= 30 ? 8 : 4;
           return [
             {
-              requisitionId: requisition.id,
+              contractId: contract.id,
               deliveryDate: firstDeliveryDate,
               bags: firstBags,
               acres: null,
               ...decision,
             },
             {
-              requisitionId: requisition.id,
+              contractId: contract.id,
               deliveryDate: secondDeliveryDate,
               bags: secondBags,
               acres: null,
@@ -190,18 +192,18 @@ export async function seedRequisitionsData() {
           ];
         }
 
-        const acres = requisition.requestedAcres ?? "0.00";
+        const acres = contract.requestedAcres ?? "0.00";
         const [firstAcres, secondAcres] = acres === "3.00" ? ["1.00", "1.00"] : ["2.00", "1.50"];
         return [
           {
-            requisitionId: requisition.id,
+            contractId: contract.id,
             deliveryDate: firstDeliveryDate,
             bags: null,
             acres: firstAcres,
             ...decision,
           },
           {
-            requisitionId: requisition.id,
+            contractId: contract.id,
             deliveryDate: secondDeliveryDate,
             bags: null,
             acres: secondAcres,

@@ -26,6 +26,8 @@ import { buildFarmerSeedReportRow } from "@/features/farmers/farmer-report.js";
 
 const expectedSeedSizes = alias(seedSizes, "expected_seed_size");
 
+const idAndName = { id: true, name: true } as const;
+
 const farmerAddressWith = {
   family: true,
   state: true,
@@ -107,6 +109,27 @@ export const farmersService = {
         },
       },
     });
+  },
+
+  async getFarmerById(id: string) {
+    const [farmer] = await findFarmersWithDetail(eq(farmers.id, id));
+    if (!farmer) return null;
+    return shapeFarmerDetail(farmer);
+  },
+
+  async getFamilyById(id: string) {
+    const family = await db.query.farmerFamilies.findFirst({
+      where: eq(farmerFamilies.id, id),
+      with: { station: true },
+    });
+
+    if (!family) return null;
+
+    const members = await findFarmersWithDetail(eq(farmers.familyId, id));
+    return {
+      ...family,
+      members: members.map(shapeFarmerDetail).sort(compareFamilyMembers),
+    };
   },
 
   async getFarmerStock(farmerId: string) {
@@ -400,6 +423,127 @@ function combineConditions(conditions: SQL[]): SQL | undefined {
   const [first, ...rest] = conditions;
   if (!first) return undefined;
   return rest.reduce<SQL>((current, condition) => and(current, condition) ?? current, first);
+}
+
+async function findFarmersWithDetail(where: SQL) {
+  return await db.query.farmers.findMany({
+    where,
+    orderBy: [asc(farmers.name)],
+    with: {
+      ...farmerAddressWith,
+      seedContracts: {
+        orderBy: (contracts, { desc }) => [desc(contracts.createdAt)],
+        with: {
+          variety: { columns: idAndName },
+          expectedSize: { columns: { id: true, name: true, seedBagsPerAcre: true } },
+          requisitions: {
+            orderBy: (requisitions, { asc, desc }) => [
+              asc(requisitions.deliveryDate),
+              desc(requisitions.createdAt),
+            ],
+          },
+          dispatchStops: {
+            with: {
+              dispatch: true,
+              requisition: {
+                columns: {
+                  id: true,
+                  deliveryDate: true,
+                  status: true,
+                  bags: true,
+                  acres: true,
+                },
+              },
+              sizeLines: {
+                with: {
+                  facility: { columns: idAndName },
+                  size: { columns: { id: true, name: true, seedBagsPerAcre: true } },
+                  generation: { columns: idAndName },
+                },
+              },
+            },
+          },
+        },
+      },
+      fields: {
+        orderBy: (fieldRows, { desc }) => [desc(fieldRows.createdAt)],
+        with: {
+          assignedOfficer: {
+            columns: {
+              id: true,
+              name: true,
+              email: true,
+              role: true,
+            },
+          },
+        },
+      },
+    },
+  });
+}
+
+function shapeFarmerDetail(farmer: Awaited<ReturnType<typeof findFarmersWithDetail>>[number]) {
+  const { seedContracts: loadedContracts, fields, ...profile } = farmer;
+  const requisitions = loadedContracts
+    .flatMap((contract) => contract.requisitions)
+    .sort((left, right) => {
+      const byDate = left.deliveryDate.getTime() - right.deliveryDate.getTime();
+      if (byDate !== 0) return byDate;
+      return right.createdAt.getTime() - left.createdAt.getTime();
+    });
+
+  type LoadedStop = (typeof loadedContracts)[number]["dispatchStops"][number];
+  const stopsByDispatchId = new Map<string, Array<Omit<LoadedStop, "dispatch">>>();
+  const dispatchById = new Map<string, LoadedStop["dispatch"]>();
+
+  for (const contract of loadedContracts) {
+    for (const stop of contract.dispatchStops) {
+      const { dispatch, ...rest } = stop;
+      const stops = stopsByDispatchId.get(dispatch.id) ?? [];
+      stops.push(rest);
+      stopsByDispatchId.set(dispatch.id, stops);
+      dispatchById.set(dispatch.id, dispatch);
+    }
+  }
+
+  const seedContracts = loadedContracts.map(
+    ({ requisitions: _requisitions, dispatchStops: _dispatchStops, ...contract }) => contract,
+  );
+
+  return {
+    ...profile,
+    seedContracts,
+    requisitions,
+    dispatches: [...dispatchById.values()]
+      .map((dispatch) => ({
+        ...dispatch,
+        stops: stopsByDispatchId.get(dispatch.id) ?? [],
+      }))
+      .sort(compareDispatches),
+    fields,
+  };
+}
+
+function compareFamilyMembers(
+  left: { accountType: string; name: string },
+  right: { accountType: string; name: string },
+) {
+  const rank = (accountType: string) => (accountType === "FAMILY_PRIMARY" ? 0 : 1);
+  const byRole = rank(left.accountType) - rank(right.accountType);
+  if (byRole !== 0) return byRole;
+  return left.name.localeCompare(right.name);
+}
+
+function compareDispatches(
+  left: { dispatchDate: Date | null; createdAt: Date },
+  right: { dispatchDate: Date | null; createdAt: Date },
+) {
+  const leftDate = left.dispatchDate?.getTime();
+  const rightDate = right.dispatchDate?.getTime();
+  if (leftDate != null && rightDate != null && leftDate !== rightDate) return rightDate - leftDate;
+  if (leftDate != null && rightDate == null) return -1;
+  if (leftDate == null && rightDate != null) return 1;
+  return right.createdAt.getTime() - left.createdAt.getTime();
 }
 
 function bagCount(value: string | null): number {

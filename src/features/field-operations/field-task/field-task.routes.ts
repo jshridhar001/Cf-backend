@@ -24,6 +24,8 @@ export const fieldTaskRoutes: FastifyPluginAsyncZod = async (fastify) => {
     fieldTaskController.getDailyReport,
   );
 
+  fastify.get("/me", fieldTaskController.getMyFieldTasks);
+
   fastify.get(
     "/officers/:assignedOfficerId",
     { schema: { params: fieldTaskOfficerParamSchema } },

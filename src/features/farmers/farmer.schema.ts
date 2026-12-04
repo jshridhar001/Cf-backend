@@ -56,6 +56,12 @@ export const farmerIdParamSchema = z.object({
 
 export type FarmerIdParam = z.infer<typeof farmerIdParamSchema>;
 
+export const familyIdParamSchema = z.object({
+  id: z.string().uuid("Invalid family ID"),
+});
+
+export type FamilyIdParam = z.infer<typeof familyIdParamSchema>;
+
 export const farmerReportQuerySchema = z.object({
   stationId: z.string().uuid("Invalid station ID").optional(),
   farmerId: z.string().uuid("Invalid farmer ID").optional(),

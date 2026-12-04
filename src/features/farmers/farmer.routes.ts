@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import * as farmersController from "@/features/farmers/farmer.controller.js";
 import {
   createFarmerBodySchema,
+  familyIdParamSchema,
   farmerIdParamSchema,
   farmerReportQuerySchema,
 } from "@/features/farmers/farmer.schema.js";
@@ -16,10 +17,16 @@ export async function farmerRoutes(fastify: FastifyInstance) {
   fastify.get("/address-options", farmersController.getAddressOptions);
   fastify.get("/families", farmersController.getFamilies);
   fastify.get(
+    "/family/:id",
+    { schema: { params: familyIdParamSchema } },
+    farmersController.getFamilyById,
+  );
+  fastify.get(
     "/report",
     { schema: { querystring: farmerReportQuerySchema } },
     farmersController.getSeedReport,
   );
+  fastify.get("/:id", { schema: { params: farmerIdParamSchema } }, farmersController.getFarmerById);
   fastify.get(
     "/:id/stock",
     { schema: { params: farmerIdParamSchema } },

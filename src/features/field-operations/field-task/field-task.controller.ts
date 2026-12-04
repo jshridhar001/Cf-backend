@@ -15,6 +15,19 @@ export async function getAllFieldTasks(
   return reply.send({ success: true, data });
 }
 
+export async function getMyFieldTasks(request: FastifyRequest, reply: FastifyReply) {
+  const officerId = request.user?.id;
+  if (!officerId) {
+    return reply.code(401).send({
+      success: false,
+      error: { code: "UNAUTHORIZED", message: "Authentication required" },
+    });
+  }
+
+  const data = await fieldTasksService.getFieldTasksByOfficer(officerId);
+  return reply.send({ success: true, data });
+}
+
 export async function getFieldTasksByOfficer(
   request: FastifyRequest<{ Params: FieldTaskOfficerParam }>,
   reply: FastifyReply,

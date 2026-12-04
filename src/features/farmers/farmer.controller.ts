@@ -1,6 +1,7 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type {
   CreateFarmerBody,
+  FamilyIdParam,
   FarmerIdParam,
   FarmerReportQuery,
 } from "@/features/farmers/farmer.schema.js";
@@ -37,6 +38,32 @@ export async function getAllFarmers(_request: FastifyRequest, reply: FastifyRepl
 
 export async function getAddressOptions(_request: FastifyRequest, reply: FastifyReply) {
   const data = await farmersService.getAddressOptions();
+  return reply.send({ success: true, data });
+}
+
+export async function getFarmerById(
+  request: FastifyRequest<{ Params: FarmerIdParam }>,
+  reply: FastifyReply,
+) {
+  const data = await farmersService.getFarmerById(request.params.id);
+
+  if (!data) {
+    return reply.status(404).send({ success: false, error: "Farmer not found." });
+  }
+
+  return reply.send({ success: true, data });
+}
+
+export async function getFamilyById(
+  request: FastifyRequest<{ Params: FamilyIdParam }>,
+  reply: FastifyReply,
+) {
+  const data = await farmersService.getFamilyById(request.params.id);
+
+  if (!data) {
+    return reply.status(404).send({ success: false, error: "Family not found." });
+  }
+
   return reply.send({ success: true, data });
 }
 

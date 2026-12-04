@@ -3,6 +3,7 @@ import { fromNodeHeaders } from "better-auth/node";
 import { config } from "dotenv";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
+import { createRouteHandler } from "uploadthing/fastify";
 import { adminRoutes } from "./features/access-control/admin.routes.js";
 import { coldStorageGatePassRoutes } from "./features/cold-storage-gate-pass/cold-storage-gate-pass.routes.js";
 import { dashboardRoutes } from "./features/dashboard/dashboard.routes.js";
@@ -20,6 +21,7 @@ import { googleDriveOAuthRoutes } from "./features/seed-requisition/google-drive
 import { seedRequisitionRoutes } from "./features/seed-requisition/seed-requisition.routes.js";
 import { stockTransferRoutes } from "./features/stock-transfer/stock-transfer.routes.js";
 import { stripTestGroupRoutes } from "./features/strip-test/strip-test.routes.js";
+import { uploadRouter } from "./features/uploads/upload.router.js";
 import { auth } from "./lib/auth.js";
 import { authPlugin } from "./plugins/auth.js";
 
@@ -51,11 +53,27 @@ export const buildApp = async (): Promise<FastifyInstance> => {
   fastify.setValidatorCompiler(validatorCompiler);
   fastify.setSerializerCompiler(serializerCompiler);
 
+  const allowedOrigins = [
+    "https://bhatti-agritech-cf.vercel.app",
+    clientOrigin,
+    ...(process.env.CORS_ORIGIN && process.env.CORS_ORIGIN !== clientOrigin
+      ? [process.env.CORS_ORIGIN]
+      : []),
+  ];
+
   await fastify.register(cors, {
-    origin: process.env.CORS_ORIGIN || clientOrigin,
+    origin: allowedOrigins,
     credentials: false,
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "b3", "traceparent"],
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+      "X-Requested-With",
+      "x-uploadthing-package",
+      "x-uploadthing-version",
+      "b3",
+      "traceparent",
+    ],
     exposedHeaders: ["set-auth-token"],
     maxAge: 86400,
   });
@@ -98,12 +116,42 @@ export const buildApp = async (): Promise<FastifyInstance> => {
     prefix: "/api/v1/cold-storage-gate-passes",
   });
   await fastify.register(stockTransferRoutes, { prefix: "/api/v1/stock-transfers" });
+  await fastify.register(createRouteHandler, {
+    router: uploadRouter,
+  });
 
   fastify.get("/health", () => ({
     status: "ok",
     timestamp: new Date().toISOString(),
     service: "Bhatti-Agritech-Contract-Farming-Service",
   }));
+
+  // #region agent log
+  fastify.addHook("onResponse", (request, reply, done) => {
+    if (request.url.startsWith("/api/uploadthing")) {
+      fetch("http://127.0.0.1:7759/ingest/13b93d01-f7c6-4834-a452-38f96a73de4b", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Debug-Session-Id": "074174" },
+        body: JSON.stringify({
+          sessionId: "074174",
+          runId: "run1",
+          hypothesisId: "A,C,D",
+          location: "app.ts:onResponse",
+          message: "uploadthing request handled by backend",
+          data: {
+            method: request.method,
+            url: request.url,
+            statusCode: reply.statusCode,
+            hasAuthHeader: Boolean(request.headers.authorization),
+            hasUploadthingTokenEnv: Boolean(process.env.UPLOADTHING_TOKEN),
+          },
+          timestamp: Date.now(),
+        }),
+      }).catch(() => {});
+    }
+    done();
+  });
+  // #endregion
 
   fastify.setErrorHandler((error: Error, _request: FastifyRequest, reply: FastifyReply) => {
     fastify.log.error(error, "Unhandled error");

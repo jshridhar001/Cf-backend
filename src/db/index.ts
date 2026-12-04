@@ -6,8 +6,11 @@ import * as schema from "@/db/schema/index.js";
 
 config();
 
-// Disable prefetch as it is not supported for "Transaction" pool mode if you ever use pgBouncer/Supabase
-const client = postgres(resolveDatabaseUrl(), { prepare: false });
+// Supabase transaction pooler (port 6543) rejects prepared statements.
+// max_pipeline must stay 1: 0 skips postgres.js' transaction reservation, and the
+// default 100 pipelines queries the pooler then mixes up, which Drizzle reports
+// as "value.toISOString is not a function" while mapping date columns.
+const client = postgres(resolveDatabaseUrl(), { prepare: false, max_pipeline: 1 });
 
 // Modern initialization passing an object containing the client and schema
 export const db = drizzle({ client, schema });

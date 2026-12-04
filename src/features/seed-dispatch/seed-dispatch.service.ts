@@ -9,6 +9,10 @@ import {
 } from "@/db/schema/seed-dispatch.js";
 import { seedRequisitions } from "@/db/schema/seed-requisition.js";
 import {
+  seedContractColumns,
+  seedContractEmbed,
+} from "@/features/seed-contracts/seed-contracts.service.js";
+import {
   acresFromBags,
   assertAcresLinesWithinMaxBags,
   formatDecimal,
@@ -26,21 +30,34 @@ import type {
 } from "@/features/seed-dispatch/seed-dispatch.schema.js";
 import { debitFarmerStockFromLot } from "@/features/seed-dispatch/stock-balance.js";
 
+const idAndName = { id: true, name: true } as const;
+
 const dispatchWith = {
   dispatchRequisitions: {
+    columns: {
+      dispatchId: false,
+      contractId: false,
+      requisitionId: false,
+    },
     with: {
       contract: {
-        with: {
-          farmer: true,
-          variety: true,
-        },
+        columns: seedContractColumns,
+        with: seedContractEmbed,
       },
-      requisition: true,
+      requisition: {
+        columns: { contractId: false },
+      },
       sizeLines: {
+        columns: {
+          dispatchRequisitionId: false,
+          facilityId: false,
+          sizeId: false,
+          generationId: false,
+        },
         with: {
-          facility: true,
-          size: true,
-          generation: true,
+          facility: { columns: idAndName },
+          size: { columns: idAndName },
+          generation: { columns: idAndName },
         },
       },
     },

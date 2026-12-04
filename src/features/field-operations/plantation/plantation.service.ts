@@ -4,6 +4,7 @@ import { farmerFields } from "@/db/schema/fields.js";
 import { seedSizes, varieties } from "@/db/schema/masters.js";
 import { fieldPlantations } from "@/db/schema/plantation.js";
 import { seedContracts } from "@/db/schema/seed-contract.js";
+import { createdByWith, fieldEntryWith } from "@/features/field-operations/field-entry.js";
 import {
   rescheduleFieldTasks,
   scheduleFieldTasks,
@@ -22,40 +23,27 @@ export class PlantationWriteError extends Error {
   }
 }
 
+const idAndName = { id: true, name: true } as const;
+
+const plantationColumns = {
+  fieldId: false,
+  varietyId: false,
+  sizeId: false,
+  contractId: false,
+  createdById: false,
+} as const;
+
 const plantationWith = {
-  field: {
-    columns: {
-      id: true,
-      name: true,
-      acres: true,
-      farmerId: true,
-    },
-  },
-  variety: {
-    columns: {
-      id: true,
-      name: true,
-    },
-  },
-  size: {
-    columns: {
-      id: true,
-      name: true,
-    },
-  },
+  field: fieldEntryWith,
+  variety: { columns: idAndName },
+  size: { columns: idAndName },
   contract: {
     columns: {
       id: true,
       status: true,
     },
   },
-  createdBy: {
-    columns: {
-      id: true,
-      name: true,
-      email: true,
-    },
-  },
+  createdBy: createdByWith,
 } as const;
 
 type PlantationRulesInput = {
@@ -150,6 +138,7 @@ export const plantationsService = {
     return await db.query.fieldPlantations.findMany({
       where: fieldId ? eq(fieldPlantations.fieldId, fieldId) : undefined,
       orderBy: [desc(fieldPlantations.startDate), desc(fieldPlantations.createdAt)],
+      columns: plantationColumns,
       with: plantationWith,
     });
   },
@@ -157,6 +146,7 @@ export const plantationsService = {
   async getPlantationById(id: string) {
     return await db.query.fieldPlantations.findFirst({
       where: eq(fieldPlantations.id, id),
+      columns: plantationColumns,
       with: plantationWith,
     });
   },

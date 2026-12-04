@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type {
+  DailyReportQuery,
   FieldTaskIdParam,
   FieldTaskOfficerParam,
   ListFieldTaskQuery,
@@ -19,6 +20,14 @@ export async function getFieldTasksByOfficer(
   reply: FastifyReply,
 ) {
   const data = await fieldTasksService.getFieldTasksByOfficer(request.params.assignedOfficerId);
+  return reply.send({ success: true, data });
+}
+
+export async function getDailyReport(
+  request: FastifyRequest<{ Querystring: DailyReportQuery }>,
+  reply: FastifyReply,
+) {
+  const data = await fieldTasksService.getDailyReport(request.query);
   return reply.send({ success: true, data });
 }
 

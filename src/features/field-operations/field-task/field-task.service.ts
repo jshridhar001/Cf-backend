@@ -5,7 +5,9 @@ import type { PostgresJsQueryResultHKT } from "drizzle-orm/postgres-js";
 import { db } from "@/db/index.js";
 import { fieldTasks } from "@/db/schema/field-task.js";
 import type * as schema from "@/db/schema/index.js";
+import { getDailyReport } from "@/features/field-operations/field-task/daily-report.service.js";
 import type {
+  DailyReportQuery,
   ListFieldTaskQuery,
   TaskActivityType,
 } from "@/features/field-operations/field-task/field-task.schema.js";
@@ -29,6 +31,8 @@ const TASK_STEPS = [
   { activityType: "STRIP_TEST_POST_DEHAULMING", name: "Strip test post-dehaulming" },
 ] as const satisfies ReadonlyArray<{ activityType: TaskActivityType; name: string }>;
 
+const idAndName = { id: true, name: true } as const;
+
 const fieldTaskWith = {
   field: {
     columns: {
@@ -36,6 +40,15 @@ const fieldTaskWith = {
       name: true,
       acres: true,
       farmerId: true,
+    },
+    with: {
+      farmer: {
+        columns: idAndName,
+        with: {
+          station: { columns: idAndName },
+          family: { columns: idAndName },
+        },
+      },
     },
   },
   plantation: {
@@ -215,6 +228,10 @@ export const fieldTasksService = {
 
   async getFieldTasksByOfficer(assignedOfficerId: string) {
     return await this.getAllFieldTasks({ assignedOfficerId });
+  },
+
+  async getDailyReport(query: DailyReportQuery) {
+    return await getDailyReport(query);
   },
 
   async getFieldTaskById(id: string) {

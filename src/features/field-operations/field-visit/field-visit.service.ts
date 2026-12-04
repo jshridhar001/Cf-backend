@@ -2,6 +2,7 @@ import { asc, eq } from "drizzle-orm";
 import { db } from "@/db/index.js";
 import { fieldVisits } from "@/db/schema/field-visit.js";
 import { farmerFields } from "@/db/schema/fields.js";
+import { createdByWith, fieldEntryWith } from "@/features/field-operations/field-entry.js";
 import type {
   CreateFieldVisitBody,
   UpdateFieldVisitBody,
@@ -16,22 +17,14 @@ export class FieldVisitWriteError extends Error {
   }
 }
 
+const fieldVisitColumns = {
+  fieldId: false,
+  createdById: false,
+} as const;
+
 const fieldVisitWith = {
-  field: {
-    columns: {
-      id: true,
-      name: true,
-      acres: true,
-      farmerId: true,
-    },
-  },
-  createdBy: {
-    columns: {
-      id: true,
-      name: true,
-      email: true,
-    },
-  },
+  field: fieldEntryWith,
+  createdBy: createdByWith,
 } as const;
 
 async function findField(id: string) {
@@ -63,6 +56,7 @@ export const fieldVisitsService = {
     return await db.query.fieldVisits.findMany({
       where: fieldId ? eq(fieldVisits.fieldId, fieldId) : undefined,
       orderBy: [asc(fieldVisits.startDate), asc(fieldVisits.createdAt)],
+      columns: fieldVisitColumns,
       with: fieldVisitWith,
     });
   },
@@ -70,6 +64,7 @@ export const fieldVisitsService = {
   async getFieldVisitById(id: string) {
     return await db.query.fieldVisits.findFirst({
       where: eq(fieldVisits.id, id),
+      columns: fieldVisitColumns,
       with: fieldVisitWith,
     });
   },

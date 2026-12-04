@@ -7,6 +7,7 @@ import {
   fieldStripTests,
   fieldStripTestTubers,
 } from "@/db/schema/strip-test.js";
+import { createdByWith, fieldEntryWith } from "@/features/field-operations/field-entry.js";
 import { completeOpenFieldTask } from "@/features/field-operations/field-task/field-task.service.js";
 import type {
   CreateStripTestGroupBody,
@@ -26,22 +27,16 @@ export class StripTestWriteError extends Error {
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+const idAndName = { id: true, name: true } as const;
+
+const stripTestGroupColumns = {
+  fieldId: false,
+  createdById: false,
+} as const;
+
 const stripTestGroupWith = {
-  field: {
-    columns: {
-      id: true,
-      name: true,
-      acres: true,
-      farmerId: true,
-    },
-  },
-  createdBy: {
-    columns: {
-      id: true,
-      name: true,
-      email: true,
-    },
-  },
+  field: fieldEntryWith,
+  createdBy: createdByWith,
   stripTests: {
     orderBy: (
       strips: {
@@ -50,15 +45,20 @@ const stripTestGroupWith = {
       },
       operators: { asc: typeof asc },
     ) => [operators.asc(strips.startDate), operators.asc(strips.createdAt)],
+    columns: {
+      groupId: false,
+      fieldId: false,
+      createdById: false,
+    },
     with: {
+      createdBy: createdByWith,
       tuberRecords: {
+        columns: {
+          stripTestId: false,
+          tuberSizeId: false,
+        },
         with: {
-          tuberSize: {
-            columns: {
-              id: true,
-              name: true,
-            },
-          },
+          tuberSize: { columns: idAndName },
         },
       },
     },
@@ -168,6 +168,7 @@ export const stripTestGroupsService = {
     return await db.query.fieldStripTestGroups.findMany({
       where: fieldId ? eq(fieldStripTestGroups.fieldId, fieldId) : undefined,
       orderBy: [desc(fieldStripTestGroups.createdAt)],
+      columns: stripTestGroupColumns,
       with: stripTestGroupWith,
     });
   },
@@ -175,6 +176,7 @@ export const stripTestGroupsService = {
   async getStripTestGroupById(id: string) {
     return await db.query.fieldStripTestGroups.findFirst({
       where: eq(fieldStripTestGroups.id, id),
+      columns: stripTestGroupColumns,
       with: stripTestGroupWith,
     });
   },

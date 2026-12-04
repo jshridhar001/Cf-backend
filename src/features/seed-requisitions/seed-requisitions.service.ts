@@ -3,7 +3,11 @@ import { db } from "@/db/index.js";
 import { seedContracts } from "@/db/schema/seed-contract.js";
 import { dispatches, dispatchRequisitions } from "@/db/schema/seed-dispatch.js";
 import { seedRequisitions } from "@/db/schema/seed-requisition.js";
-import { recomputeContractStatus } from "@/features/seed-contracts/seed-contracts.service.js";
+import {
+  recomputeContractStatus,
+  seedContractColumns,
+  seedContractEmbed,
+} from "@/features/seed-contracts/seed-contracts.service.js";
 import type {
   CreateSeedRequisitionBody,
   DecideSeedRequisitionBody,
@@ -28,24 +32,14 @@ export class SeedRequisitionValidationError extends Error {
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+const seedRequisitionColumns = {
+  contractId: false,
+} as const;
+
 const seedRequisitionWith = {
   contract: {
-    with: {
-      farmer: {
-        with: {
-          family: true,
-          state: true,
-          district: true,
-          station: true,
-          policeStation: true,
-          pincode: true,
-          postOffice: true,
-          village: true,
-        },
-      },
-      variety: true,
-      expectedSize: true,
-    },
+    columns: seedContractColumns,
+    with: seedContractEmbed,
   },
 } as const;
 
@@ -116,6 +110,7 @@ export const seedRequisitionsService = {
     return await db.query.seedRequisitions.findMany({
       where: conditions.length > 0 ? and(...conditions) : undefined,
       orderBy: [asc(seedRequisitions.deliveryDate), desc(seedRequisitions.createdAt)],
+      columns: seedRequisitionColumns,
       with: seedRequisitionWith,
     });
   },
@@ -123,6 +118,7 @@ export const seedRequisitionsService = {
   async getSeedRequisitionById(id: string) {
     return await db.query.seedRequisitions.findFirst({
       where: eq(seedRequisitions.id, id),
+      columns: seedRequisitionColumns,
       with: seedRequisitionWith,
     });
   },
@@ -166,6 +162,7 @@ export const seedRequisitionsService = {
 
       const record = await db.query.seedRequisitions.findFirst({
         where: eq(seedRequisitions.id, createdId.id),
+        columns: seedRequisitionColumns,
         with: seedRequisitionWith,
       });
 
@@ -239,6 +236,7 @@ export const seedRequisitionsService = {
 
       const record = await db.query.seedRequisitions.findFirst({
         where: eq(seedRequisitions.id, result.id),
+        columns: seedRequisitionColumns,
         with: seedRequisitionWith,
       });
 
@@ -308,6 +306,7 @@ export const seedRequisitionsService = {
 
       const data = await db.query.seedRequisitions.findFirst({
         where: eq(seedRequisitions.id, result.id),
+        columns: seedRequisitionColumns,
         with: seedRequisitionWith,
       });
 

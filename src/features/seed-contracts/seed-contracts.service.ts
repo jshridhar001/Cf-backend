@@ -62,13 +62,14 @@ async function assertExpectedSize(tx: Tx, sizeId: string | null | undefined, var
 }
 
 // Populated relations replace the raw foreign key ids in the response.
-const seedContractColumns = {
+// Requisitions import this embed so a nested contract does not load its own lines.
+export const seedContractColumns = {
   farmerId: false,
   varietyId: false,
   expectedSizeId: false,
 } as const;
 
-const seedContractWith = {
+export const seedContractEmbed = {
   farmer: {
     columns: { id: true, name: true },
     with: {
@@ -86,6 +87,10 @@ const seedContractWith = {
   expectedSize: {
     columns: { id: true, name: true },
   },
+} as const;
+
+const seedContractWith = {
+  ...seedContractEmbed,
   requisitions: {
     orderBy: (
       requisitions: { deliveryDate: typeof seedRequisitions.deliveryDate },

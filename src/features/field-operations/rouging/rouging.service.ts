@@ -2,6 +2,7 @@ import { asc, eq } from "drizzle-orm";
 import { db } from "@/db/index.js";
 import { farmerFields } from "@/db/schema/fields.js";
 import { fieldRougings } from "@/db/schema/rouging.js";
+import { createdByWith, fieldEntryWith } from "@/features/field-operations/field-entry.js";
 import { completeOpenFieldTask } from "@/features/field-operations/field-task/field-task.service.js";
 import type {
   CreateRougingBody,
@@ -17,22 +18,14 @@ export class RougingWriteError extends Error {
   }
 }
 
+const rougingColumns = {
+  fieldId: false,
+  createdById: false,
+} as const;
+
 const rougingWith = {
-  field: {
-    columns: {
-      id: true,
-      name: true,
-      acres: true,
-      farmerId: true,
-    },
-  },
-  createdBy: {
-    columns: {
-      id: true,
-      name: true,
-      email: true,
-    },
-  },
+  field: fieldEntryWith,
+  createdBy: createdByWith,
 } as const;
 
 async function findField(id: string) {
@@ -60,6 +53,7 @@ export const rougingsService = {
     return await db.query.fieldRougings.findMany({
       where: fieldId ? eq(fieldRougings.fieldId, fieldId) : undefined,
       orderBy: [asc(fieldRougings.startDate), asc(fieldRougings.createdAt)],
+      columns: rougingColumns,
       with: rougingWith,
     });
   },
@@ -67,6 +61,7 @@ export const rougingsService = {
   async getRougingById(id: string) {
     return await db.query.fieldRougings.findFirst({
       where: eq(fieldRougings.id, id),
+      columns: rougingColumns,
       with: rougingWith,
     });
   },

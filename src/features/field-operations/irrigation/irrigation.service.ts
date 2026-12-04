@@ -2,6 +2,7 @@ import { asc, eq } from "drizzle-orm";
 import { db } from "@/db/index.js";
 import { farmerFields } from "@/db/schema/fields.js";
 import { fieldIrrigations } from "@/db/schema/irrigation.js";
+import { createdByWith, fieldEntryWith } from "@/features/field-operations/field-entry.js";
 import type {
   CreateIrrigationBody,
   UpdateIrrigationBody,
@@ -16,22 +17,14 @@ export class IrrigationWriteError extends Error {
   }
 }
 
+const irrigationColumns = {
+  fieldId: false,
+  createdById: false,
+} as const;
+
 const irrigationWith = {
-  field: {
-    columns: {
-      id: true,
-      name: true,
-      acres: true,
-      farmerId: true,
-    },
-  },
-  createdBy: {
-    columns: {
-      id: true,
-      name: true,
-      email: true,
-    },
-  },
+  field: fieldEntryWith,
+  createdBy: createdByWith,
 } as const;
 
 async function findField(id: string) {
@@ -63,6 +56,7 @@ export const irrigationsService = {
     return await db.query.fieldIrrigations.findMany({
       where: fieldId ? eq(fieldIrrigations.fieldId, fieldId) : undefined,
       orderBy: [asc(fieldIrrigations.cycleNumber), asc(fieldIrrigations.createdAt)],
+      columns: irrigationColumns,
       with: irrigationWith,
     });
   },
@@ -70,6 +64,7 @@ export const irrigationsService = {
   async getIrrigationById(id: string) {
     return await db.query.fieldIrrigations.findFirst({
       where: eq(fieldIrrigations.id, id),
+      columns: irrigationColumns,
       with: irrigationWith,
     });
   },

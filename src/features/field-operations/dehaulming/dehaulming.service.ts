@@ -6,6 +6,7 @@ import type {
   CreateDehaulmingBody,
   UpdateDehaulmingBody,
 } from "@/features/field-operations/dehaulming/dehaulming.schema.js";
+import { createdByWith, fieldEntryWith } from "@/features/field-operations/field-entry.js";
 import { completeOpenFieldTask } from "@/features/field-operations/field-task/field-task.service.js";
 
 const INVALID_FIELD = "Invalid field.";
@@ -17,22 +18,14 @@ export class DehaulmingWriteError extends Error {
   }
 }
 
+const dehaulmingColumns = {
+  fieldId: false,
+  createdById: false,
+} as const;
+
 const dehaulmingWith = {
-  field: {
-    columns: {
-      id: true,
-      name: true,
-      acres: true,
-      farmerId: true,
-    },
-  },
-  createdBy: {
-    columns: {
-      id: true,
-      name: true,
-      email: true,
-    },
-  },
+  field: fieldEntryWith,
+  createdBy: createdByWith,
 } as const;
 
 async function findField(id: string) {
@@ -64,6 +57,7 @@ export const dehaulmingsService = {
     return await db.query.fieldDehaulmings.findMany({
       where: fieldId ? eq(fieldDehaulmings.fieldId, fieldId) : undefined,
       orderBy: [asc(fieldDehaulmings.startDate), asc(fieldDehaulmings.createdAt)],
+      columns: dehaulmingColumns,
       with: dehaulmingWith,
     });
   },
@@ -71,6 +65,7 @@ export const dehaulmingsService = {
   async getDehaulmingById(id: string) {
     return await db.query.fieldDehaulmings.findFirst({
       where: eq(fieldDehaulmings.id, id),
+      columns: dehaulmingColumns,
       with: dehaulmingWith,
     });
   },

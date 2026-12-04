@@ -34,22 +34,31 @@ function sendFieldWriteError(error: unknown, reply: FastifyReply) {
   throw error;
 }
 
+// GET responses omit the raw foreign keys; the nested `farmer` and
+// `assignedOfficer` objects already carry their ids.
+function omitFieldKeys<T extends { farmerId: unknown; assignedOfficerId: unknown }>(
+  field: T,
+): Omit<T, "farmerId" | "assignedOfficerId"> {
+  const { farmerId: _farmerId, assignedOfficerId: _assignedOfficerId, ...rest } = field;
+  return rest;
+}
+
 export async function getAllFields(_request: FastifyRequest, reply: FastifyReply) {
-  const data = await fieldsService.getAllFields();
-  return reply.send({ success: true, data });
+  const fields = await fieldsService.getAllFields();
+  return reply.send({ success: true, data: fields.map(omitFieldKeys) });
 }
 
 export async function getFieldById(
   request: FastifyRequest<{ Params: FieldIdParam }>,
   reply: FastifyReply,
 ) {
-  const data = await fieldsService.getFieldById(request.params.id);
+  const field = await fieldsService.getFieldById(request.params.id);
 
-  if (!data) {
+  if (!field) {
     return reply.status(404).send({ success: false, error: "Field not found." });
   }
 
-  return reply.send({ success: true, data });
+  return reply.send({ success: true, data: omitFieldKeys(field) });
 }
 
 export async function createField(

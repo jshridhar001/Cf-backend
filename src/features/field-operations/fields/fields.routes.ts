@@ -12,6 +12,8 @@ export const fieldRoutes: FastifyPluginAsyncZod = async (fastify) => {
 
   fastify.get("/", fieldsController.getAllFields);
 
+  fastify.get("/field-master", fieldsController.getFieldMaster);
+
   fastify.get("/:id", { schema: { params: fieldIdParamSchema } }, fieldsController.getFieldById);
 
   fastify.post("/", { schema: { body: createFieldBodySchema } }, fieldsController.createField);

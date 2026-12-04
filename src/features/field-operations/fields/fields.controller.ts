@@ -48,6 +48,11 @@ export async function getAllFields(_request: FastifyRequest, reply: FastifyReply
   return reply.send({ success: true, data: fields.map(omitFieldKeys) });
 }
 
+export async function getFieldMaster(_request: FastifyRequest, reply: FastifyReply) {
+  const fields = await fieldsService.getFieldMaster();
+  return reply.send({ success: true, data: fields.map(omitFieldKeys) });
+}
+
 export async function getFieldById(
   request: FastifyRequest<{ Params: FieldIdParam }>,
   reply: FastifyReply,

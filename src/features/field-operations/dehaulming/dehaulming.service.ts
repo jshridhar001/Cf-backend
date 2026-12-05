@@ -7,7 +7,10 @@ import type {
   UpdateDehaulmingBody,
 } from "@/features/field-operations/dehaulming/dehaulming.schema.js";
 import { createdByWith, fieldEntryWith } from "@/features/field-operations/field-entry.js";
-import { completeOpenFieldTask } from "@/features/field-operations/field-task/field-task.service.js";
+import {
+  completeOpenFieldTask,
+  reschedulePostDehaulmingFieldTasks,
+} from "@/features/field-operations/field-task/field-task.service.js";
 
 const INVALID_FIELD = "Invalid field.";
 
@@ -96,6 +99,11 @@ export const dehaulmingsService = {
         completedDehaulmingId: created.id,
       });
 
+      await reschedulePostDehaulmingFieldTasks(tx, {
+        fieldId: data.fieldId,
+        dehaulmingEndDate: data.endDate,
+      });
+
       return created.id;
     });
 
@@ -111,23 +119,46 @@ export const dehaulmingsService = {
       return undefined;
     }
 
+    const fieldId = data.fieldId ?? existing.fieldId;
+    const startDate = data.startDate ?? existing.startDate;
+    const endDate = data.endDate ?? existing.endDate;
+    const datesChanged =
+      startDate !== existing.startDate ||
+      endDate !== existing.endDate ||
+      fieldId !== existing.fieldId;
+
     await assertDehaulmingRules({
-      fieldId: data.fieldId ?? existing.fieldId,
-      startDate: data.startDate ?? existing.startDate,
-      endDate: data.endDate ?? existing.endDate,
+      fieldId,
+      startDate,
+      endDate,
     });
 
-    const [updated] = await db
-      .update(fieldDehaulmings)
-      .set(data)
-      .where(eq(fieldDehaulmings.id, id))
-      .returning({ id: fieldDehaulmings.id });
+    const updatedId = await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(fieldDehaulmings)
+        .set(data)
+        .where(eq(fieldDehaulmings.id, id))
+        .returning({ id: fieldDehaulmings.id });
 
-    if (!updated) {
+      if (!updated) {
+        return undefined;
+      }
+
+      if (datesChanged) {
+        await reschedulePostDehaulmingFieldTasks(tx, {
+          fieldId,
+          dehaulmingEndDate: endDate,
+        });
+      }
+
+      return updated.id;
+    });
+
+    if (!updatedId) {
       return undefined;
     }
 
-    return await this.getDehaulmingById(updated.id);
+    return await this.getDehaulmingById(updatedId);
   },
 
   async deleteDehaulming(id: string) {

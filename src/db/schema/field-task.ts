@@ -25,6 +25,7 @@ export const taskActivityTypeEnum = pgEnum("task_activity_type", [
   "STRIP_TEST_PRE_DEHAULMING",
   "DEHAULMING",
   "STRIP_TEST_POST_DEHAULMING",
+  "HARVESTING_ADVISORY",
 ]);
 
 // State-driven lifecycle statuses.

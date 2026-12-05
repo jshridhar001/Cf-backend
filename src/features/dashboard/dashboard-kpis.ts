@@ -18,7 +18,8 @@ export type TaskActivityType =
   | "ROUGING"
   | "STRIP_TEST_PRE_DEHAULMING"
   | "DEHAULMING"
-  | "STRIP_TEST_POST_DEHAULMING";
+  | "STRIP_TEST_POST_DEHAULMING"
+  | "HARVESTING_ADVISORY";
 
 export type TaskStatus = "PENDING" | "IN_PROGRESS" | "DONE" | "CANCELLED";
 

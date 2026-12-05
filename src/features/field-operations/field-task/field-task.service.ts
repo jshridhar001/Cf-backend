@@ -9,10 +9,10 @@ import { getDailyReport } from "@/features/field-operations/field-task/daily-rep
 import type {
   DailyReportQuery,
   ListFieldTaskQuery,
-  TaskActivityType,
 } from "@/features/field-operations/field-task/field-task.schema.js";
 import {
-  getTaskOffsets,
+  getPlantingBasedOffset,
+  postDehaulmingWindows,
   shiftActivityWindow,
 } from "@/features/field-operations/field-task/task-offsets.js";
 
@@ -24,12 +24,22 @@ type DbExecutor = PgTransaction<
 
 const OPEN_TASK_STATUSES = ["PENDING", "IN_PROGRESS"] as const;
 
-const TASK_STEPS = [
+const PLANTING_BASED_STEPS = [
   { activityType: "ROUGING", name: "Rouging" },
   { activityType: "STRIP_TEST_PRE_DEHAULMING", name: "Strip test pre-dehaulming" },
   { activityType: "DEHAULMING", name: "Dehaulming" },
+] as const satisfies ReadonlyArray<{
+  activityType: "ROUGING" | "STRIP_TEST_PRE_DEHAULMING" | "DEHAULMING";
+  name: string;
+}>;
+
+const POST_DEHAULMING_STEPS = [
   { activityType: "STRIP_TEST_POST_DEHAULMING", name: "Strip test post-dehaulming" },
-] as const satisfies ReadonlyArray<{ activityType: TaskActivityType; name: string }>;
+  { activityType: "HARVESTING_ADVISORY", name: "Harvesting advisory" },
+] as const satisfies ReadonlyArray<{
+  activityType: "STRIP_TEST_POST_DEHAULMING" | "HARVESTING_ADVISORY";
+  name: string;
+}>;
 
 const idAndName = { id: true, name: true } as const;
 
@@ -104,16 +114,74 @@ function completionColumns(input: CompleteFieldTaskInput) {
   return { completedStripTestId: input.completedStripTestId };
 }
 
-export async function scheduleFieldTasks(tx: DbExecutor, input: ScheduleFieldTasksInput) {
-  const offsets = getTaskOffsets();
-  let previousTaskId: string | null = null;
+function plantingWindow(
+  activity: (typeof PLANTING_BASED_STEPS)[number]["activityType"],
+  plantationStartDate: string,
+  plantationEndDate: string | null,
+) {
+  return shiftActivityWindow(
+    plantationStartDate,
+    plantationEndDate,
+    getPlantingBasedOffset(activity, plantationStartDate),
+  );
+}
 
-  for (const step of TASK_STEPS) {
-    const window = shiftActivityWindow(
+function windowForPostStep(
+  activity: (typeof POST_DEHAULMING_STEPS)[number]["activityType"],
+  dehaulmingEndDate: string,
+) {
+  const { postStrip, harvest } = postDehaulmingWindows(dehaulmingEndDate);
+  return activity === "STRIP_TEST_POST_DEHAULMING" ? postStrip : harvest;
+}
+
+export async function scheduleFieldTasks(tx: DbExecutor, input: ScheduleFieldTasksInput) {
+  let previousTaskId: string | null = null;
+  let plannedDehaulmingDue: string | null = null;
+
+  for (const step of PLANTING_BASED_STEPS) {
+    const window = plantingWindow(
+      step.activityType,
       input.plantationStartDate,
       input.plantationEndDate,
-      offsets[step.activityType],
     );
+    if (step.activityType === "DEHAULMING") {
+      plannedDehaulmingDue = window.dueDate;
+    }
+
+    const dependencies = previousTaskId ? [previousTaskId] : null;
+
+    const inserted: { id: string }[] = await tx
+      .insert(fieldTasks)
+      .values({
+        fieldId: input.fieldId,
+        plantationId: input.plantationId,
+        assignedOfficerId: input.assignedOfficerId,
+        activityType: step.activityType,
+        status: "PENDING",
+        dueDate: window.dueDate,
+        name: step.name,
+        type: "TASK",
+        startDate: window.startDate,
+        endDate: window.endDate,
+        progress: 0,
+        dependencies,
+      })
+      .returning({ id: fieldTasks.id });
+
+    const createdId = inserted[0]?.id;
+    if (!createdId) {
+      throw new Error("Field task was not created.");
+    }
+
+    previousTaskId = createdId;
+  }
+
+  if (!plannedDehaulmingDue) {
+    throw new Error("Planned dehaulming due date was not computed.");
+  }
+
+  for (const step of POST_DEHAULMING_STEPS) {
+    const window = windowForPostStep(step.activityType, plannedDehaulmingDue);
     const dependencies = previousTaskId ? [previousTaskId] : null;
 
     const inserted: { id: string }[] = await tx
@@ -144,13 +212,11 @@ export async function scheduleFieldTasks(tx: DbExecutor, input: ScheduleFieldTas
 }
 
 export async function rescheduleFieldTasks(tx: DbExecutor, input: RescheduleFieldTasksInput) {
-  const offsets = getTaskOffsets();
-
-  for (const step of TASK_STEPS) {
-    const window = shiftActivityWindow(
+  for (const step of PLANTING_BASED_STEPS) {
+    const window = plantingWindow(
+      step.activityType,
       input.plantationStartDate,
       input.plantationEndDate,
-      offsets[step.activityType],
     );
 
     await tx
@@ -166,6 +232,78 @@ export async function rescheduleFieldTasks(tx: DbExecutor, input: RescheduleFiel
           eq(fieldTasks.activityType, step.activityType),
         ),
       );
+  }
+
+  const [completedDehaulming] = await tx
+    .select({ id: fieldTasks.id })
+    .from(fieldTasks)
+    .where(
+      and(
+        eq(fieldTasks.plantationId, input.plantationId),
+        eq(fieldTasks.activityType, "DEHAULMING"),
+        eq(fieldTasks.status, "DONE"),
+      ),
+    )
+    .limit(1);
+
+  if (completedDehaulming) {
+    return;
+  }
+
+  const dehaulmingDue = plantingWindow(
+    "DEHAULMING",
+    input.plantationStartDate,
+    input.plantationEndDate,
+  ).dueDate;
+
+  for (const step of POST_DEHAULMING_STEPS) {
+    const window = windowForPostStep(step.activityType, dehaulmingDue);
+
+    await tx
+      .update(fieldTasks)
+      .set({
+        startDate: window.startDate,
+        endDate: window.endDate,
+        dueDate: window.dueDate,
+      })
+      .where(
+        and(
+          eq(fieldTasks.plantationId, input.plantationId),
+          eq(fieldTasks.activityType, step.activityType),
+        ),
+      );
+  }
+}
+
+type ReschedulePostDehaulmingInput = {
+  fieldId: string;
+  dehaulmingEndDate: string;
+  plantationId?: string;
+};
+
+export async function reschedulePostDehaulmingFieldTasks(
+  tx: DbExecutor,
+  input: ReschedulePostDehaulmingInput,
+) {
+  for (const step of POST_DEHAULMING_STEPS) {
+    const window = windowForPostStep(step.activityType, input.dehaulmingEndDate);
+    const filters = [
+      eq(fieldTasks.fieldId, input.fieldId),
+      eq(fieldTasks.activityType, step.activityType),
+      inArray(fieldTasks.status, [...OPEN_TASK_STATUSES]),
+    ];
+    if (input.plantationId) {
+      filters.push(eq(fieldTasks.plantationId, input.plantationId));
+    }
+
+    await tx
+      .update(fieldTasks)
+      .set({
+        startDate: window.startDate,
+        endDate: window.endDate,
+        dueDate: window.dueDate,
+      })
+      .where(and(...filters));
   }
 }
 

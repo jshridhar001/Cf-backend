@@ -5,6 +5,7 @@ export const taskActivityTypeSchema = z.enum([
   "STRIP_TEST_PRE_DEHAULMING",
   "DEHAULMING",
   "STRIP_TEST_POST_DEHAULMING",
+  "HARVESTING_ADVISORY",
 ]);
 
 export const taskStatusSchema = z.enum(["PENDING", "IN_PROGRESS", "DONE", "CANCELLED"]);

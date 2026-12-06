@@ -1,7 +1,11 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db/index.js";
 import { farmerFields } from "@/db/schema/fields.js";
 import { fieldIrrigations } from "@/db/schema/irrigation.js";
+import {
+  type ActivityListScope,
+  resolveScopedFieldIds,
+} from "@/features/field-operations/assigned-fields.js";
 import { createdByWith, fieldEntryWith } from "@/features/field-operations/field-entry.js";
 import type {
   CreateIrrigationBody,
@@ -52,9 +56,12 @@ async function assertIrrigationRules(input: {
 }
 
 export const irrigationsService = {
-  async getAllIrrigations(fieldId?: string) {
+  async getAllIrrigations(options: ActivityListScope = {}) {
+    const fieldIds = await resolveScopedFieldIds(options);
+    if (fieldIds === null) return [];
+
     return await db.query.fieldIrrigations.findMany({
-      where: fieldId ? eq(fieldIrrigations.fieldId, fieldId) : undefined,
+      where: fieldIds ? inArray(fieldIrrigations.fieldId, fieldIds) : undefined,
       orderBy: [asc(fieldIrrigations.cycleNumber), asc(fieldIrrigations.createdAt)],
       columns: irrigationColumns,
       with: irrigationWith,

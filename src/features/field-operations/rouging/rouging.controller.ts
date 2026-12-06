@@ -1,4 +1,6 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { requireUser } from "@/features/field-officer/officer-scope.js";
+import { listScopeOfficerId } from "@/features/field-operations/assigned-fields.js";
 import type {
   CreateRougingBody,
   ListRougingQuery,
@@ -27,7 +29,13 @@ export async function getAllRougings(
   request: FastifyRequest<{ Querystring: ListRougingQuery }>,
   reply: FastifyReply,
 ) {
-  const data = await rougingsService.getAllRougings(request.query.fieldId);
+  const actor = requireUser(request, reply);
+  if (!actor) return;
+
+  const data = await rougingsService.getAllRougings({
+    fieldId: request.query.fieldId,
+    assignedOfficerId: listScopeOfficerId(actor),
+  });
   return reply.send({ success: true, data });
 }
 

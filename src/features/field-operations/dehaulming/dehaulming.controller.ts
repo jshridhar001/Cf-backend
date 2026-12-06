@@ -1,4 +1,6 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { requireUser } from "@/features/field-officer/officer-scope.js";
+import { listScopeOfficerId } from "@/features/field-operations/assigned-fields.js";
 import type {
   CreateDehaulmingBody,
   DehaulmingIdParam,
@@ -27,7 +29,13 @@ export async function getAllDehaulmings(
   request: FastifyRequest<{ Querystring: ListDehaulmingQuery }>,
   reply: FastifyReply,
 ) {
-  const data = await dehaulmingsService.getAllDehaulmings(request.query.fieldId);
+  const actor = requireUser(request, reply);
+  if (!actor) return;
+
+  const data = await dehaulmingsService.getAllDehaulmings({
+    fieldId: request.query.fieldId,
+    assignedOfficerId: listScopeOfficerId(actor),
+  });
   return reply.send({ success: true, data });
 }
 

@@ -14,6 +14,9 @@ export const fieldEntryWith = {
         family: { columns: idAndName },
       },
     },
+    assignedOfficer: {
+      columns: idAndName,
+    },
   },
 } as const;
 

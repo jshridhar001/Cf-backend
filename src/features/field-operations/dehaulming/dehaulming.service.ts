@@ -1,7 +1,11 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db/index.js";
 import { fieldDehaulmings } from "@/db/schema/dehaulming.js";
 import { farmerFields } from "@/db/schema/fields.js";
+import {
+  type ActivityListScope,
+  resolveScopedFieldIds,
+} from "@/features/field-operations/assigned-fields.js";
 import type {
   CreateDehaulmingBody,
   UpdateDehaulmingBody,
@@ -56,9 +60,12 @@ async function assertDehaulmingRules(input: {
 }
 
 export const dehaulmingsService = {
-  async getAllDehaulmings(fieldId?: string) {
+  async getAllDehaulmings(options: ActivityListScope = {}) {
+    const fieldIds = await resolveScopedFieldIds(options);
+    if (fieldIds === null) return [];
+
     return await db.query.fieldDehaulmings.findMany({
-      where: fieldId ? eq(fieldDehaulmings.fieldId, fieldId) : undefined,
+      where: fieldIds ? inArray(fieldDehaulmings.fieldId, fieldIds) : undefined,
       orderBy: [asc(fieldDehaulmings.startDate), asc(fieldDehaulmings.createdAt)],
       columns: dehaulmingColumns,
       with: dehaulmingWith,

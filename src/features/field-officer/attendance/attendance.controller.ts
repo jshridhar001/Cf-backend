@@ -4,25 +4,21 @@ import type {
   CreateAttendanceBody,
   ListAttendanceQuery,
   UpdateAttendanceBody,
-} from "@/features/field-officer-attendance/field-officer-attendance.schema.js";
+} from "@/features/field-officer/attendance/attendance.schema.js";
 import {
   AttendanceForbiddenError,
   AttendanceWriteError,
   attendanceService,
   DUPLICATE_ATTENDANCE,
-} from "@/features/field-officer-attendance/field-officer-attendance.service.js";
+} from "@/features/field-officer/attendance/attendance.service.js";
+import { isAdminViewer, requireUser } from "@/features/field-officer/officer-scope.js";
 import {
   isForeignKeyViolation,
   isUniqueViolation,
   postgresConstraint,
 } from "@/lib/postgres-errors.js";
-import { isHeadOfficeRole } from "@/lib/roles.js";
 
 const INVALID_REFERENCE = "Invalid field or officer.";
-
-function isAdminViewer(role: string | null | undefined) {
-  return isHeadOfficeRole(role);
-}
 
 function sendAttendanceWriteError(error: unknown, reply: FastifyReply) {
   if (error instanceof AttendanceWriteError) {
@@ -42,18 +38,6 @@ function sendAttendanceWriteError(error: unknown, reply: FastifyReply) {
     return reply.status(400).send({ success: false, error: INVALID_REFERENCE });
   }
   throw error;
-}
-
-function requireUser(request: FastifyRequest, reply: FastifyReply) {
-  const userId = request.user?.id;
-  if (!userId) {
-    reply.status(401).send({
-      success: false,
-      error: { code: "UNAUTHORIZED", message: "Authentication required" },
-    });
-    return null;
-  }
-  return { id: userId, role: request.user?.role };
 }
 
 async function assertCanAccessRecord(

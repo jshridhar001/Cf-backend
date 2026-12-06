@@ -1,4 +1,6 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { requireUser } from "@/features/field-officer/officer-scope.js";
+import { listScopeOfficerId } from "@/features/field-operations/assigned-fields.js";
 import type {
   CreateIrrigationBody,
   IrrigationIdParam,
@@ -31,7 +33,13 @@ export async function getAllIrrigations(
   request: FastifyRequest<{ Querystring: ListIrrigationQuery }>,
   reply: FastifyReply,
 ) {
-  const data = await irrigationsService.getAllIrrigations(request.query.fieldId);
+  const actor = requireUser(request, reply);
+  if (!actor) return;
+
+  const data = await irrigationsService.getAllIrrigations({
+    fieldId: request.query.fieldId,
+    assignedOfficerId: listScopeOfficerId(actor),
+  });
   return reply.send({ success: true, data });
 }
 

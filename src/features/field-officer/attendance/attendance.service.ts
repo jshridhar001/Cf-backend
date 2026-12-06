@@ -10,7 +10,7 @@ import type {
   CreateAttendanceBody,
   ListAttendanceQuery,
   UpdateAttendanceBody,
-} from "@/features/field-officer-attendance/field-officer-attendance.schema.js";
+} from "@/features/field-officer/attendance/attendance.schema.js";
 import { fieldEntryWith } from "@/features/field-operations/field-entry.js";
 
 const INVALID_FIELD = "One or more selected fields are invalid.";
@@ -68,6 +68,8 @@ function combineFilters(filters: SQL[]): SQL | undefined {
 
 async function assertFieldsExist(tx: Tx, fieldIds: string[]) {
   const uniqueIds = [...new Set(fieldIds)];
+  if (uniqueIds.length === 0) return;
+
   const rows = await tx
     .select({ id: farmerFields.id })
     .from(farmerFields)
@@ -92,6 +94,8 @@ async function assertOfficerExists(tx: Tx, officerId: string) {
 
 async function insertVisitedFields(tx: Tx, attendanceId: string, fieldIds: string[]) {
   const uniqueIds = [...new Set(fieldIds)];
+  if (uniqueIds.length === 0) return;
+
   await tx.insert(fieldOfficerAttendanceFields).values(
     uniqueIds.map((fieldId) => ({
       attendanceId,
@@ -211,7 +215,7 @@ export const attendanceService = {
     }
 
     const updatedId = await db.transaction(async (tx) => {
-      if (data.fieldIds) {
+      if (data.fieldIds !== undefined) {
         await assertFieldsExist(tx, data.fieldIds);
       }
 
@@ -230,7 +234,7 @@ export const attendanceService = {
         return undefined;
       }
 
-      if (data.fieldIds) {
+      if (data.fieldIds !== undefined) {
         await tx
           .delete(fieldOfficerAttendanceFields)
           .where(eq(fieldOfficerAttendanceFields.attendanceId, id));

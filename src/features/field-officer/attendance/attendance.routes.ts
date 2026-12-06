@@ -1,14 +1,14 @@
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import * as attendanceController from "@/features/field-officer-attendance/field-officer-attendance.controller.js";
+import * as attendanceController from "@/features/field-officer/attendance/attendance.controller.js";
 import {
   attendanceIdParamSchema,
   createAttendanceBodySchema,
   listAttendanceQuerySchema,
   updateAttendanceBodySchema,
-} from "@/features/field-officer-attendance/field-officer-attendance.schema.js";
+} from "@/features/field-officer/attendance/attendance.schema.js";
 import { requireAuth } from "@/middleware/require-auth.js";
 
-export const fieldOfficerAttendanceRoutes: FastifyPluginAsyncZod = async (fastify) => {
+export const attendanceRoutes: FastifyPluginAsyncZod = async (fastify) => {
   fastify.addHook("preHandler", requireAuth);
 
   fastify.get(

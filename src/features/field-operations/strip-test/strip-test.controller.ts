@@ -1,4 +1,6 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { requireUser } from "@/features/field-officer/officer-scope.js";
+import { listScopeOfficerId } from "@/features/field-operations/assigned-fields.js";
 import type {
   CreateStripTestGroupBody,
   ListStripTestGroupQuery,
@@ -49,7 +51,13 @@ export async function getAllStripTestGroups(
   request: FastifyRequest<{ Querystring: ListStripTestGroupQuery }>,
   reply: FastifyReply,
 ) {
-  const data = await stripTestGroupsService.getAllStripTestGroups(request.query.fieldId);
+  const actor = requireUser(request, reply);
+  if (!actor) return;
+
+  const data = await stripTestGroupsService.getAllStripTestGroups({
+    fieldId: request.query.fieldId,
+    assignedOfficerId: listScopeOfficerId(actor),
+  });
   return reply.send({ success: true, data });
 }
 

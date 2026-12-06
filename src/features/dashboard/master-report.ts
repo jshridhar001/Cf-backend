@@ -298,11 +298,34 @@ function dispatchStatusOf(status: MasterDispatchStopRow["dispatchStatus"]) {
 
 // --- Per-farmer sections ---
 
+function remainingToRequestForContract(
+  contract: MasterContractRow,
+  requisitions: MasterRequisitionRow[],
+) {
+  const live = requisitions.filter(
+    (row) => row.contractId === contract.id && row.status !== "REJECTED",
+  );
+  const requisitionedBags = live.reduce((sum, row) => sum + (row.bags ?? 0), 0);
+  const requisitionedAcres = live.reduce((sum, row) => sum + parseDecimal(row.acres), 0);
+
+  return {
+    remainingToRequestBags:
+      contract.requestedBags == null
+        ? null
+        : Math.max(0, contract.requestedBags - requisitionedBags),
+    remainingToRequestAcres:
+      contract.requestedAcres == null
+        ? null
+        : formatDecimal(Math.max(0, parseDecimal(contract.requestedAcres) - requisitionedAcres)),
+  };
+}
+
 function buildSeedContracted(
   farmerRow: MasterFarmerRow,
   contracts: MasterContractRow[],
   sizeLinesByStop: Map<string, MasterDispatchSizeLineRow[]>,
   stopsByContract: Map<string, MasterDispatchStopRow[]>,
+  requisitions: MasterRequisitionRow[],
 ) {
   const sorted = sortByDate(contracts, (contract) => iso(contract.contractDate));
 
@@ -349,6 +372,8 @@ function buildSeedContracted(
       sizes,
     );
 
+    const remainingToRequest = remainingToRequestForContract(contract, requisitions);
+
     return {
       contractId: contract.id,
       contractDate: contract.contractDate.toISOString(),
@@ -357,14 +382,17 @@ function buildSeedContracted(
       expectedSize: quantities.expectedSize,
       status: contract.status,
       quantityUnit: quantities.quantityUnit,
-      requestedBags: quantities.requestedBags,
-      requestedAcres: quantities.requestedAcres,
+      // Raw stored commitment — do not fill the other unit via expected-size conversion.
+      requestedBags: contract.requestedBags,
+      requestedAcres: contract.requestedAcres,
       fulfilledBags: contract.fulfilledBags,
       fulfilledAcres: contract.fulfilledAcres,
       dispatchedBags: quantities.dispatchedBags,
       dispatchedAcres: quantities.dispatchedAcres,
       remainingBags: quantities.remainingBags,
       remainingAcres: quantities.remainingAcres,
+      remainingToRequestBags: remainingToRequest.remainingToRequestBags,
+      remainingToRequestAcres: remainingToRequest.remainingToRequestAcres,
       dispatchedSizes: quantities.dispatchedSizes,
       remarks: contract.remarks,
     };
@@ -613,13 +641,14 @@ type FarmerSources = {
 };
 
 function buildFarmerEntry(farmerRow: MasterFarmerRow, sources: FarmerSources) {
+  const requisitionRows = sources.requisitionsByFarmer.get(farmerRow.id) ?? [];
   const seedContracted = buildSeedContracted(
     farmerRow,
     sources.contractsByFarmer.get(farmerRow.id) ?? [],
     sources.sizeLinesByStop,
     sources.stopsByContract,
+    requisitionRows,
   );
-  const requisitionRows = sources.requisitionsByFarmer.get(farmerRow.id) ?? [];
   const seedRequisitions = buildSeedRequisitions(requisitionRows);
   const seedDispatched = buildSeedDispatched(
     sources.stopsByFarmer.get(farmerRow.id) ?? [],
@@ -646,15 +675,20 @@ function buildFarmerEntry(farmerRow: MasterFarmerRow, sources: FarmerSources) {
     return total == null ? null : formatDecimal(total);
   };
 
+  // Remaining-to-dispatch summary uses each contract's native unit only so totals stay
+  // comparable to raw contracted bags/acres (no bags↔acres fill-in).
+  const remainingToDispatchBags = sumNullable(
+    seedContracted.map((row) => (row.quantityUnit === "BAGS" ? row.remainingBags : null)),
+  );
+  const remainingToDispatchAcres = nullableDecimal(
+    seedContracted.map((row) => (row.quantityUnit === "ACRES" ? row.remainingAcres : null)),
+  );
+
   const summary = {
     contracts: seedContracted.length,
-    // Contract-level quantities are converted between bags and acres with the expected size's
-    // bags-per-acre. Contracts that cannot be converted are skipped and counted separately.
+    // Raw stored commitment — same basis as the seed-contract overview.
     contractedBags: sumNullable(seedContracted.map((row) => row.requestedBags)),
     contractedAcres: nullableDecimal(seedContracted.map((row) => row.requestedAcres)),
-    contractsMissingConversion: seedContracted.filter(
-      (row) => row.requestedBags == null || row.requestedAcres == null,
-    ).length,
     requisitionedBags: liveRequisitions.reduce((sum, row) => sum + (row.bags ?? 0), 0),
     requisitionedAcres: sumDecimals(liveRequisitions.map((row) => row.acres)),
     rejectedRequisitions: requisitionRows.length - liveRequisitions.length,
@@ -662,8 +696,12 @@ function buildFarmerEntry(farmerRow: MasterFarmerRow, sources: FarmerSources) {
       .filter((row) => row.status !== "VOID")
       .reduce((sum, row) => sum + row.totalBags, 0),
     dispatchedAcres: nullableDecimal(seedContracted.map((row) => row.dispatchedAcres)),
-    remainingBags: sumNullable(seedContracted.map((row) => row.remainingBags)),
-    remainingAcres: nullableDecimal(seedContracted.map((row) => row.remainingAcres)),
+    remainingBags: remainingToDispatchBags,
+    remainingAcres: remainingToDispatchAcres,
+    remainingToRequestBags: sumNullable(seedContracted.map((row) => row.remainingToRequestBags)),
+    remainingToRequestAcres: nullableDecimal(
+      seedContracted.map((row) => row.remainingToRequestAcres),
+    ),
     totalFields: fields.length,
     totalAcres: sumDecimals(fields.map((field) => field.acres)),
     totalAcresPlanted: sumDecimals(

@@ -13,9 +13,7 @@ const calendarDateSchema = z
     );
   }, "Enter a valid date");
 
-const fieldIdsSchema = z
-  .array(z.string().uuid("Invalid field ID"))
-  .min(1, "Select at least one field");
+const fieldIdsSchema = z.array(z.string().uuid("Invalid field ID"));
 
 const remarksSchema = z.string().trim().max(2000, "Remarks must be at most 2000 characters");
 
@@ -26,7 +24,7 @@ export const createAttendanceBodySchema = z
     startTime: z.coerce.date(),
     endTime: z.coerce.date(),
     remarks: remarksSchema.nullable().optional(),
-    fieldIds: fieldIdsSchema,
+    fieldIds: fieldIdsSchema.default([]),
   })
   .refine((value) => value.endTime >= value.startTime, {
     message: "End time cannot be before the start time.",

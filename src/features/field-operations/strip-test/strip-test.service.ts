@@ -7,6 +7,10 @@ import {
   fieldStripTests,
   fieldStripTestTubers,
 } from "@/db/schema/strip-test.js";
+import {
+  type ActivityListScope,
+  resolveScopedFieldIds,
+} from "@/features/field-operations/assigned-fields.js";
 import { createdByWith, fieldEntryWith } from "@/features/field-operations/field-entry.js";
 import { completeOpenFieldTask } from "@/features/field-operations/field-task/field-task.service.js";
 import type {
@@ -164,9 +168,12 @@ async function completeStripTestTasks(
 }
 
 export const stripTestGroupsService = {
-  async getAllStripTestGroups(fieldId?: string) {
+  async getAllStripTestGroups(options: ActivityListScope = {}) {
+    const fieldIds = await resolveScopedFieldIds(options);
+    if (fieldIds === null) return [];
+
     return await db.query.fieldStripTestGroups.findMany({
-      where: fieldId ? eq(fieldStripTestGroups.fieldId, fieldId) : undefined,
+      where: fieldIds ? inArray(fieldStripTestGroups.fieldId, fieldIds) : undefined,
       orderBy: [desc(fieldStripTestGroups.createdAt)],
       columns: stripTestGroupColumns,
       with: stripTestGroupWith,

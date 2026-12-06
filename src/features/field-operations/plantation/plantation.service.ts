@@ -1,9 +1,13 @@
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db/index.js";
 import { farmerFields } from "@/db/schema/fields.js";
 import { seedSizes, varieties } from "@/db/schema/masters.js";
 import { fieldPlantations } from "@/db/schema/plantation.js";
 import { seedContracts } from "@/db/schema/seed-contract.js";
+import {
+  type ActivityListScope,
+  resolveScopedFieldIds,
+} from "@/features/field-operations/assigned-fields.js";
 import { createdByWith, fieldEntryWith } from "@/features/field-operations/field-entry.js";
 import {
   rescheduleFieldTasks,
@@ -134,9 +138,12 @@ async function assertPlantationRules(input: PlantationRulesInput) {
 }
 
 export const plantationsService = {
-  async getAllPlantations(fieldId?: string) {
+  async getAllPlantations(options: ActivityListScope = {}) {
+    const fieldIds = await resolveScopedFieldIds(options);
+    if (fieldIds === null) return [];
+
     return await db.query.fieldPlantations.findMany({
-      where: fieldId ? eq(fieldPlantations.fieldId, fieldId) : undefined,
+      where: fieldIds ? inArray(fieldPlantations.fieldId, fieldIds) : undefined,
       orderBy: [desc(fieldPlantations.startDate), desc(fieldPlantations.createdAt)],
       columns: plantationColumns,
       with: plantationWith,

@@ -266,14 +266,27 @@ describe("buildMasterReport", () => {
       ["r-2", "r-1"],
     );
     assert.equal(entry.summary.contracts, 2);
-    assert.equal(entry.summary.contractedBags, 120);
-    assert.equal(entry.summary.contractedAcres, "15");
-    assert.equal(entry.summary.contractsMissingConversion, 0);
+    // Raw stored commitment — bags contract 80 + acres contract 5 (no bags↔acres fill-in).
+    assert.equal(entry.summary.contractedBags, 80);
+    assert.equal(entry.summary.contractedAcres, "5");
+    assert.equal(entry.seedContracted[0]?.requestedBags, 80);
+    assert.equal(entry.seedContracted[0]?.requestedAcres, null);
+    assert.equal(entry.seedContracted[1]?.requestedBags, null);
+    assert.equal(entry.seedContracted[1]?.requestedAcres, "5");
     assert.equal(entry.summary.requisitionedBags, 40);
     assert.equal(entry.summary.rejectedRequisitions, 1);
     assert.equal(entry.summary.dispatchedBags, 16);
     assert.equal(entry.summary.dispatchedAcres, "2");
-    assert.equal(entry.summary.remainingBags, 104);
+    // Native-unit remaining to dispatch: bags 80−16=64; acres contract untouched → 5.
+    assert.equal(entry.summary.remainingBags, 64);
+    assert.equal(entry.summary.remainingAcres, "5");
+    // Remaining to request: bags 80−40=40 (rejected ignored); acres 5−0=5.
+    assert.equal(entry.seedContracted[0]?.remainingToRequestBags, 40);
+    assert.equal(entry.seedContracted[0]?.remainingToRequestAcres, null);
+    assert.equal(entry.seedContracted[1]?.remainingToRequestBags, null);
+    assert.equal(entry.seedContracted[1]?.remainingToRequestAcres, "5");
+    assert.equal(entry.summary.remainingToRequestBags, 40);
+    assert.equal(entry.summary.remainingToRequestAcres, "5");
   });
 
   it("orders each field timeline by date, then step, and includes field visits", () => {

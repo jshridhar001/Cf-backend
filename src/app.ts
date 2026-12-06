@@ -7,7 +7,7 @@ import { adminRoutes } from "@/features/access-control/admin.routes.js";
 import { coldStorageGatePassRoutes } from "@/features/cold-storage-gate-pass/cold-storage-gate-pass.routes.js";
 import { dashboardRoutes } from "@/features/dashboard/dashboard.routes.js";
 import { farmerRoutes } from "@/features/farmers/farmer.routes.js";
-import { fieldOfficerAttendanceRoutes } from "@/features/field-officer-attendance/field-officer-attendance.routes.js";
+import { fieldOfficerRoutes } from "@/features/field-officer/field-officer.routes.js";
 import { fieldOperationsRoutes } from "@/features/field-operations/field-operations.routes.js";
 import { masterRoutes } from "@/features/master/master.routes.js";
 import { googleDriveOAuthRoutes } from "@/features/seed-contracts/google-drive/google-drive.routes.js";
@@ -83,9 +83,7 @@ export const buildApp = async (): Promise<FastifyInstance> => {
   await fastify.register(seedRequisitionsRoutes, { prefix: "/api/v1/seed-requisitions" });
   await fastify.register(seedDispatchRoutes, { prefix: "/api/v1/seed-dispatches" });
   await fastify.register(fieldOperationsRoutes, { prefix: "/api/v1/field-operations" });
-  await fastify.register(fieldOfficerAttendanceRoutes, {
-    prefix: "/api/v1/field-officer-attendance",
-  });
+  await fastify.register(fieldOfficerRoutes, { prefix: "/api/v1/field-officer" });
   await fastify.register(coldStorageGatePassRoutes, {
     prefix: "/api/v1/cold-storage-gate-passes",
   });

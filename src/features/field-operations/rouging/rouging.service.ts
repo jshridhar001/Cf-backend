@@ -1,7 +1,11 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db/index.js";
 import { farmerFields } from "@/db/schema/fields.js";
 import { fieldRougings } from "@/db/schema/rouging.js";
+import {
+  type ActivityListScope,
+  resolveScopedFieldIds,
+} from "@/features/field-operations/assigned-fields.js";
 import { createdByWith, fieldEntryWith } from "@/features/field-operations/field-entry.js";
 import { completeOpenFieldTask } from "@/features/field-operations/field-task/field-task.service.js";
 import type {
@@ -49,9 +53,12 @@ async function assertRougingRules(input: { fieldId: string; startDate: string; e
 }
 
 export const rougingsService = {
-  async getAllRougings(fieldId?: string) {
+  async getAllRougings(options: ActivityListScope = {}) {
+    const fieldIds = await resolveScopedFieldIds(options);
+    if (fieldIds === null) return [];
+
     return await db.query.fieldRougings.findMany({
-      where: fieldId ? eq(fieldRougings.fieldId, fieldId) : undefined,
+      where: fieldIds ? inArray(fieldRougings.fieldId, fieldIds) : undefined,
       orderBy: [asc(fieldRougings.startDate), asc(fieldRougings.createdAt)],
       columns: rougingColumns,
       with: rougingWith,

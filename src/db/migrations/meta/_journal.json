@@ -295,6 +295,13 @@
       "when": 1796400000000,
       "tag": "0041_field_officer_attendance",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796500000000,
+      "tag": "0042_drop_individual_farmer_account_type",
+      "breakpoints": true
     }
   ]
 }

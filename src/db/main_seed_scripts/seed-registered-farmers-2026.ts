@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import { eq, inArray, or } from "drizzle-orm";
 import { db } from "@/db/index.js";
 import { REGISTERED_FARMERS_2026 } from "@/db/main_seed_scripts/registered-farmers-2026.data.js";
-import { farmers } from "@/db/schema/farmer.js";
+import { farmerFamilies, farmers } from "@/db/schema/farmer.js";
 import {
   districts,
   pincodes,
@@ -173,10 +173,21 @@ export async function seedRegisteredFarmers2026() {
     return;
   }
 
-  const inserted = await db
-    .insert(farmers)
-    .values(
-      toInsert.map((farmer) => ({
+  const inserted = [];
+  for (const farmer of toInsert) {
+    const stationId = addressIds.get(`station:${farmer.station}`) as string;
+    const [family] = await db
+      .insert(farmerFamilies)
+      .values({
+        name: farmer.name,
+        accountNumber: farmer.accountNumber,
+        stationId,
+      })
+      .returning({ id: farmerFamilies.id });
+
+    const [created] = await db
+      .insert(farmers)
+      .values({
         name: farmer.name,
         accountNumber: farmer.accountNumber,
         bankName: farmer.bankName,
@@ -185,7 +196,9 @@ export async function seedRegisteredFarmers2026() {
         mobileNumber: farmer.mobileNumber,
         aadharNumber: farmer.aadharNumber,
         panNumber: farmer.panNumber,
-        stationId: addressIds.get(`station:${farmer.station}`) as string,
+        accountType: "FAMILY_PRIMARY",
+        familyId: family.id,
+        stationId,
         stateId: farmer.state ? addressIds.get(`state:${farmer.state}`) : null,
         districtId: farmer.district ? addressIds.get(`district:${farmer.district}`) : null,
         policeStationId: farmer.policeStation
@@ -194,12 +207,11 @@ export async function seedRegisteredFarmers2026() {
         pincodeId: farmer.pincode ? addressIds.get(`pincode:${farmer.pincode}`) : null,
         postOfficeId: farmer.postOffice ? addressIds.get(`postOffice:${farmer.postOffice}`) : null,
         villageId: farmer.village ? addressIds.get(`village:${farmer.village}`) : null,
-      })),
-    )
-    .returning({ id: farmers.id, name: farmers.name, accountNumber: farmers.accountNumber });
+      })
+      .returning({ id: farmers.id, name: farmers.name, accountNumber: farmers.accountNumber });
 
-  for (const farmer of inserted) {
-    console.log(`Created farmer: ${farmer.accountNumber} ${farmer.name}`);
+    inserted.push(created);
+    console.log(`Created farmer: ${created.accountNumber} ${created.name}`);
   }
 
   console.log(

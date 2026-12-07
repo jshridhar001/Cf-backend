@@ -38,7 +38,7 @@ function mapOfficerField(row: {
     id: string;
     name: string;
     accountNumber: string;
-    accountType: "INDIVIDUAL" | "FAMILY_PRIMARY" | "FAMILY_MEMBER";
+    accountType: "FAMILY_PRIMARY" | "FAMILY_MEMBER";
     station: { id: string; name: string } | null;
     family: { id: string; name: string } | null;
   };

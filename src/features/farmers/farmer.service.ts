@@ -41,7 +41,7 @@ const farmerAddressWith = {
 
 type FarmerFamilyLink = {
   familyId: string | null;
-  accountType: "INDIVIDUAL" | "FAMILY_PRIMARY" | "FAMILY_MEMBER";
+  accountType: "FAMILY_PRIMARY" | "FAMILY_MEMBER";
 };
 
 type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -59,14 +59,6 @@ async function resolveFamilyId(
   data: CreateFarmerBody,
   existing?: FarmerFamilyLink,
 ) {
-  if (!data.accountType) {
-    return existing?.familyId ?? null;
-  }
-
-  if (data.accountType === "INDIVIDUAL") {
-    return null;
-  }
-
   if (data.accountType === "FAMILY_MEMBER") {
     return data.familyId ?? null;
   }
@@ -433,7 +425,9 @@ async function findFarmersWithDetail(where: SQL) {
       ...farmerAddressWith,
       seedContracts: {
         orderBy: (contracts, { desc }) => [desc(contracts.createdAt)],
+        columns: { createdById: false },
         with: {
+          createdBy: { columns: { id: true, name: true, email: true } },
           variety: { columns: idAndName },
           expectedSize: { columns: { id: true, name: true, seedBagsPerAcre: true } },
           requisitions: {

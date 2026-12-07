@@ -16,7 +16,6 @@ import { seedContracts } from "@/db/schema/seed-contract.js";
 
 // --- Enums ---
 export const farmerAccountTypeEnum = pgEnum("farmer_account_type", [
-  "INDIVIDUAL",
   "FAMILY_PRIMARY",
   "FAMILY_MEMBER",
 ]);
@@ -50,7 +49,7 @@ export const farmers = pgTable(
     bankName: text("bank_name").notNull(),
     bankAccountNumber: text("bank_account_number").notNull(),
     ifscCode: text("ifsc_code").notNull(),
-    accountType: farmerAccountTypeEnum("account_type").notNull().default("INDIVIDUAL"),
+    accountType: farmerAccountTypeEnum("account_type").notNull().default("FAMILY_PRIMARY"),
     status: farmerStatusEnum("status").notNull().default("ACTIVE"),
 
     // --- Geographic & Administrative References ---

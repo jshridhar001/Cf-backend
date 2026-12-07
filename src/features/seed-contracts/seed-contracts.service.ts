@@ -67,6 +67,7 @@ export const seedContractColumns = {
   farmerId: false,
   varietyId: false,
   expectedSizeId: false,
+  createdById: false,
 } as const;
 
 export const seedContractEmbed = {
@@ -86,6 +87,9 @@ export const seedContractEmbed = {
   },
   expectedSize: {
     columns: { id: true, name: true },
+  },
+  createdBy: {
+    columns: { id: true, name: true, email: true },
   },
 } as const;
 

@@ -67,6 +67,10 @@ export const seedContractRelations = relations(seedContracts, ({ one, many }) =>
     fields: [seedContracts.expectedSizeId],
     references: [seedSizes.id],
   }),
+  createdBy: one(user, {
+    fields: [seedContracts.createdById],
+    references: [user.id],
+  }),
   requisitions: many(seedRequisitions),
   dispatchStops: many(dispatchRequisitions),
 }));

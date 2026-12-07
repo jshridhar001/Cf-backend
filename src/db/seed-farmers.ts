@@ -2,7 +2,7 @@ import "dotenv/config";
 import { pathToFileURL } from "node:url";
 import { eq } from "drizzle-orm";
 import { db } from "@/db/index.js";
-import { farmers } from "@/db/schema/farmer.js";
+import { farmerFamilies, farmers } from "@/db/schema/farmer.js";
 import {
   districts,
   pincodes,
@@ -129,6 +129,7 @@ export async function seedFarmers() {
   console.log("Seeding farmers...");
 
   await db.delete(farmers);
+  await db.delete(farmerFamilies);
   await db.delete(stations).where(eq(stations.name, "Seed Station"));
 
   const addressIds = new Map<string, string>();
@@ -149,10 +150,21 @@ export async function seedFarmers() {
     return id;
   };
 
-  const inserted = await db
-    .insert(farmers)
-    .values(
-      SEED_FARMERS.map((farmer) => ({
+  const inserted = [];
+  for (const farmer of SEED_FARMERS) {
+    const stationId = addressId(`station:${farmer.station}`);
+    const [family] = await db
+      .insert(farmerFamilies)
+      .values({
+        name: farmer.name,
+        accountNumber: farmer.accountNumber,
+        stationId,
+      })
+      .returning({ id: farmerFamilies.id });
+
+    const [created] = await db
+      .insert(farmers)
+      .values({
         name: farmer.name,
         accountNumber: farmer.accountNumber,
         bankName: farmer.bankName,
@@ -160,19 +172,20 @@ export async function seedFarmers() {
         ifscCode: farmer.ifscCode,
         mobileNumber: farmer.mobileNumber,
         aadharNumber: farmer.aadharNumber,
+        accountType: "FAMILY_PRIMARY",
+        familyId: family.id,
         stateId: addressId(`state:${farmer.state}`),
         districtId: addressId(`district:${farmer.district}`),
-        stationId: addressId(`station:${farmer.station}`),
+        stationId,
         policeStationId: addressId(`policeStation:${farmer.policeStation}`),
         pincodeId: addressId(`pincode:${farmer.pincode}`),
         postOfficeId: addressId(`postOffice:${farmer.postOffice}`),
         villageId: addressId(`village:${farmer.village}`),
-      })),
-    )
-    .returning({ id: farmers.id, name: farmers.name, accountNumber: farmers.accountNumber });
+      })
+      .returning({ id: farmers.id, name: farmers.name, accountNumber: farmers.accountNumber });
 
-  for (const farmer of inserted) {
-    console.log(`Created farmer: ${farmer.accountNumber} ${farmer.name}`);
+    inserted.push(created);
+    console.log(`Created farmer: ${created.accountNumber} ${created.name}`);
   }
 
   console.log(`Seeded ${inserted.length} farmers`);

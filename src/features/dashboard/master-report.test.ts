@@ -19,7 +19,7 @@ function farmer(id: string, name: string, accountNumber = id): MasterFarmerRow {
     accountNumber,
     mobileNumber: "9999999999",
     status: "ACTIVE",
-    accountType: "INDIVIDUAL",
+    accountType: "FAMILY_PRIMARY",
     stationId: "station-1",
     stationName: "Station A",
     villageName: null,

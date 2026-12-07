@@ -82,12 +82,12 @@ async function assertFieldsExist(tx: Tx, fieldIds: string[]) {
 
 async function assertOfficerExists(tx: Tx, officerId: string) {
   const [officer] = await tx
-    .select({ id: user.id })
+    .select({ id: user.id, role: user.role })
     .from(user)
     .where(eq(user.id, officerId))
     .limit(1);
 
-  if (!officer) {
+  if (!officer || officer.role !== "FIELD_OFFICER") {
     throw new AttendanceWriteError(INVALID_OFFICER);
   }
 }

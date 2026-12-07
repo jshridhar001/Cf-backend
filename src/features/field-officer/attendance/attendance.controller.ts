@@ -64,7 +64,8 @@ export async function getAllAttendances(
   const actor = requireUser(request, reply);
   if (!actor) return;
 
-  const scopeOfficerId = isAdminViewer(actor.role) ? undefined : actor.id;
+  // Head office may filter by officer; field officers always see only their own rows.
+  const scopeOfficerId = isAdminViewer(actor.role) ? request.query.officerId : actor.id;
   const query = isAdminViewer(actor.role)
     ? request.query
     : { ...request.query, officerId: undefined };
@@ -107,6 +108,11 @@ export async function createAttendance(
 
   if (isAdminViewer(actor.role)) {
     officerId = requestedOfficerId ?? actor.id;
+  } else if (actor.role !== "FIELD_OFFICER") {
+    return reply.status(403).send({
+      success: false,
+      error: "Only field officers can log attendance.",
+    });
   } else if (requestedOfficerId && requestedOfficerId !== actor.id) {
     return reply.status(403).send({
       success: false,

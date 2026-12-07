@@ -110,6 +110,9 @@ function mapAttendance(row: NonNullable<Awaited<ReturnType<typeof getAttendanceB
     attendanceDate: row.attendanceDate,
     startTime: row.startTime,
     endTime: row.endTime,
+    startingLocation: row.startingLocation,
+    endingLocation: row.endingLocation,
+    kmsTravelled: row.kmsTravelled,
     remarks: row.remarks,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -187,6 +190,9 @@ export const attendanceService = {
           attendanceDate: data.attendanceDate,
           startTime: data.startTime,
           endTime: data.endTime,
+          startingLocation: data.startingLocation,
+          endingLocation: data.endingLocation,
+          kmsTravelled: data.kmsTravelled,
           remarks: data.remarks ?? null,
         })
         .returning({ id: fieldOfficerAttendances.id });
@@ -225,6 +231,11 @@ export const attendanceService = {
           ...(data.attendanceDate !== undefined ? { attendanceDate: data.attendanceDate } : {}),
           ...(data.startTime !== undefined ? { startTime: nextStart } : {}),
           ...(data.endTime !== undefined ? { endTime: nextEnd } : {}),
+          ...(data.startingLocation !== undefined
+            ? { startingLocation: data.startingLocation }
+            : {}),
+          ...(data.endingLocation !== undefined ? { endingLocation: data.endingLocation } : {}),
+          ...(data.kmsTravelled !== undefined ? { kmsTravelled: data.kmsTravelled } : {}),
           ...(data.remarks !== undefined ? { remarks: data.remarks } : {}),
         })
         .where(eq(fieldOfficerAttendances.id, id))

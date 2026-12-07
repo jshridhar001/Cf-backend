@@ -114,8 +114,12 @@ export const dispatchRequisitionSizeLines = pgTable(
 );
 
 // --- Relations ---
-export const dispatchesRelations = relations(dispatches, ({ many }) => ({
+export const dispatchesRelations = relations(dispatches, ({ one, many }) => ({
   dispatchRequisitions: many(dispatchRequisitions),
+  createdBy: one(user, {
+    fields: [dispatches.createdById],
+    references: [user.id],
+  }),
 }));
 
 export const dispatchRequisitionsRelations = relations(dispatchRequisitions, ({ one, many }) => ({

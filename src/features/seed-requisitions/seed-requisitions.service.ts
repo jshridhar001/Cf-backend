@@ -34,12 +34,16 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 const seedRequisitionColumns = {
   contractId: false,
+  createdById: false,
 } as const;
 
 const seedRequisitionWith = {
   contract: {
     columns: seedContractColumns,
     with: seedContractEmbed,
+  },
+  createdBy: {
+    columns: { id: true, name: true, email: true },
   },
 } as const;
 
@@ -123,7 +127,7 @@ export const seedRequisitionsService = {
     });
   },
 
-  async createSeedRequisition(data: CreateSeedRequisitionBody) {
+  async createSeedRequisition(data: CreateSeedRequisitionBody, createdById: string) {
     try {
       const createdId = await db.transaction(async (tx) => {
         const [contract] = await tx
@@ -149,6 +153,7 @@ export const seedRequisitionsService = {
             deliveryDate: data.deliveryDate,
             bags: data.bags ?? null,
             acres: data.acres ?? null,
+            createdById,
           })
           .returning({ id: seedRequisitions.id });
 

@@ -302,6 +302,20 @@
       "when": 1796500000000,
       "tag": "0042_drop_individual_farmer_account_type",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796600000000,
+      "tag": "0043_seed_requisition_created_by",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796700000000,
+      "tag": "0044_attendance_location_kms",
+      "breakpoints": true
     }
   ]
 }

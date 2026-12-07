@@ -32,7 +32,14 @@ import { debitFarmerStockFromLot } from "@/features/seed-dispatch/stock-balance.
 
 const idAndName = { id: true, name: true } as const;
 
+const dispatchColumns = {
+  createdById: false,
+} as const;
+
 const dispatchWith = {
+  createdBy: {
+    columns: { id: true, name: true, email: true },
+  },
   dispatchRequisitions: {
     columns: {
       dispatchId: false,
@@ -45,7 +52,12 @@ const dispatchWith = {
         with: seedContractEmbed,
       },
       requisition: {
-        columns: { contractId: false },
+        columns: { contractId: false, createdById: false },
+        with: {
+          createdBy: {
+            columns: { id: true, name: true, email: true },
+          },
+        },
       },
       sizeLines: {
         columns: {
@@ -134,6 +146,7 @@ function resolvedNetWeight(gross: string | null, tare: string | null): string | 
 async function loadDispatch(id: string) {
   return await db.query.dispatches.findFirst({
     where: eq(dispatches.id, id),
+    columns: dispatchColumns,
     with: dispatchWith,
   });
 }
@@ -154,6 +167,7 @@ export const seedDispatchesService = {
   async getAllDispatches() {
     return await db.query.dispatches.findMany({
       orderBy: [desc(dispatches.createdAt)],
+      columns: dispatchColumns,
       with: dispatchWith,
     });
   },

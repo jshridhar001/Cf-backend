@@ -1,5 +1,15 @@
 import { relations, sql } from "drizzle-orm";
-import { check, date, index, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import {
+  check,
+  date,
+  decimal,
+  index,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { user } from "@/db/schema/access-control.js";
 import { farmerFields } from "@/db/schema/fields.js";
 
@@ -18,6 +28,12 @@ export const fieldOfficerAttendances = pgTable(
 
     endTime: timestamp("end_time").notNull(),
 
+    startingLocation: text("starting_location").notNull(),
+
+    endingLocation: text("ending_location").notNull(),
+
+    kmsTravelled: decimal("kms_travelled", { precision: 10, scale: 2 }).notNull(),
+
     remarks: text("remarks"),
 
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -31,6 +47,7 @@ export const fieldOfficerAttendances = pgTable(
     unique("unique_officer_attendance_date").on(t.officerId, t.attendanceDate),
     index("field_officer_attendance_officer_date_idx").on(t.officerId, t.attendanceDate),
     check("field_officer_attendance_end_on_or_after_start", sql`${t.endTime} >= ${t.startTime}`),
+    check("field_officer_attendance_kms_nonnegative", sql`${t.kmsTravelled} >= 0`),
   ],
 );
 

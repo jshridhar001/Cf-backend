@@ -96,10 +96,18 @@ export const seedContractEmbed = {
 const seedContractWith = {
   ...seedContractEmbed,
   requisitions: {
+    columns: {
+      createdById: false,
+    },
     orderBy: (
       requisitions: { deliveryDate: typeof seedRequisitions.deliveryDate },
       operators: { asc: typeof asc },
     ) => [operators.asc(requisitions.deliveryDate)],
+    with: {
+      createdBy: {
+        columns: { id: true, name: true, email: true },
+      },
+    },
   },
 } as const;
 

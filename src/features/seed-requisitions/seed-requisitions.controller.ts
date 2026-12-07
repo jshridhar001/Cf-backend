@@ -41,8 +41,16 @@ export async function createSeedRequisition(
   request: FastifyRequest<{ Body: CreateSeedRequisitionBody }>,
   reply: FastifyReply,
 ) {
+  const createdById = request.user?.id;
+  if (!createdById) {
+    return reply.code(401).send({
+      success: false,
+      error: { code: "UNAUTHORIZED", message: "Authentication required" },
+    });
+  }
+
   try {
-    const result = await seedRequisitionsService.createSeedRequisition(request.body);
+    const result = await seedRequisitionsService.createSeedRequisition(request.body, createdById);
 
     if (result.error === "contract_not_found") {
       return reply.code(404).send({

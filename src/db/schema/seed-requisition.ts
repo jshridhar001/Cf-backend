@@ -31,6 +31,7 @@ export const seedRequisitions = pgTable(
     rejectionRemarks: text("rejection_remarks"),
     approvedAt: timestamp("approved_at"),
     rejectedAt: timestamp("rejected_at"),
+    createdById: text("created_by_id").references(() => user.id),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (t) => [
@@ -49,6 +50,10 @@ export const seedRequisitionRelations = relations(seedRequisitions, ({ one, many
   contract: one(seedContracts, {
     fields: [seedRequisitions.contractId],
     references: [seedContracts.id],
+  }),
+  createdBy: one(user, {
+    fields: [seedRequisitions.createdById],
+    references: [user.id],
   }),
   dispatchStops: many(dispatchRequisitions),
 }));

@@ -17,12 +17,26 @@ const fieldIdsSchema = z.array(z.string().uuid("Invalid field ID"));
 
 const remarksSchema = z.string().trim().max(2000, "Remarks must be at most 2000 characters");
 
+const locationSchema = z
+  .string()
+  .trim()
+  .min(1, "Location is required")
+  .max(500, "Location must be at most 500 characters");
+
+const kmsTravelledSchema = z.coerce
+  .number()
+  .nonnegative("Kms travelled cannot be negative")
+  .transform((value) => value.toFixed(2));
+
 export const createAttendanceBodySchema = z
   .object({
     officerId: z.string().min(1, "Invalid officer ID").optional(),
     attendanceDate: calendarDateSchema,
     startTime: z.coerce.date(),
     endTime: z.coerce.date(),
+    startingLocation: locationSchema,
+    endingLocation: locationSchema,
+    kmsTravelled: kmsTravelledSchema,
     remarks: remarksSchema.nullable().optional(),
     fieldIds: fieldIdsSchema.default([]),
   })
@@ -36,6 +50,9 @@ export const updateAttendanceBodySchema = z
     attendanceDate: calendarDateSchema.optional(),
     startTime: z.coerce.date().optional(),
     endTime: z.coerce.date().optional(),
+    startingLocation: locationSchema.optional(),
+    endingLocation: locationSchema.optional(),
+    kmsTravelled: kmsTravelledSchema.optional(),
     remarks: remarksSchema.nullable().optional(),
     fieldIds: fieldIdsSchema.optional(),
   })
@@ -44,6 +61,9 @@ export const updateAttendanceBodySchema = z
       value.attendanceDate !== undefined ||
       value.startTime !== undefined ||
       value.endTime !== undefined ||
+      value.startingLocation !== undefined ||
+      value.endingLocation !== undefined ||
+      value.kmsTravelled !== undefined ||
       value.remarks !== undefined ||
       value.fieldIds !== undefined,
     "At least one field is required.",

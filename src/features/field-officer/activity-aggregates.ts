@@ -1,6 +1,7 @@
 import { and, count, eq, inArray, sum } from "drizzle-orm";
 import { db } from "@/db/index.js";
 import { fieldDehaulmings } from "@/db/schema/dehaulming.js";
+import { fieldVisits } from "@/db/schema/field-visit.js";
 import { farmerFields } from "@/db/schema/fields.js";
 import { fieldIrrigations } from "@/db/schema/irrigation.js";
 import { fieldPlantations } from "@/db/schema/plantation.js";
@@ -18,6 +19,7 @@ export type FieldActivity = {
   rouging: CountOnlyActivity;
   dehaulming: CountOnlyActivity;
   stripTest: CountOnlyActivity;
+  fieldVisit: CountOnlyActivity;
 };
 
 export type OfficerActivitySummary = {
@@ -29,6 +31,7 @@ export type OfficerActivitySummary = {
   dehaulming: CountOnlyActivity;
   stripTestPre: CountOnlyActivity;
   stripTestPost: CountOnlyActivity;
+  fieldVisit: CountOnlyActivity;
 };
 
 export function toCount(value: number | string | null | undefined) {
@@ -50,6 +53,7 @@ export function emptyFieldActivity(): FieldActivity {
     rouging: { count: 0 },
     dehaulming: { count: 0 },
     stripTest: { count: 0 },
+    fieldVisit: { count: 0 },
   };
 }
 
@@ -63,6 +67,7 @@ export function emptyOfficerSummary(fieldCount = 0): OfficerActivitySummary {
     dehaulming: { count: 0 },
     stripTestPre: { count: 0 },
     stripTestPost: { count: 0 },
+    fieldVisit: { count: 0 },
   };
 }
 
@@ -116,6 +121,11 @@ export async function getOfficerActivitySummary(
       and(inArray(fieldStripTests.fieldId, fieldIds), eq(fieldStripTests.type, "POST_DEHAULMING")),
     );
 
+  const [fieldVisitRow] = await db
+    .select({ total: count() })
+    .from(fieldVisits)
+    .where(inArray(fieldVisits.fieldId, fieldIds));
+
   return {
     fieldCount,
     fieldAcres: toAcres(fieldAcresRow?.acres),
@@ -128,6 +138,7 @@ export async function getOfficerActivitySummary(
     dehaulming: { count: toCount(dehaulmingRow?.total) },
     stripTestPre: { count: toCount(stripTestPreRow?.total) },
     stripTestPost: { count: toCount(stripTestPostRow?.total) },
+    fieldVisit: { count: toCount(fieldVisitRow?.total) },
   };
 }
 
@@ -219,6 +230,21 @@ export async function getActivityByFieldId(
   for (const row of stripTestRows) {
     const activity = map.get(row.fieldId) ?? emptyFieldActivity();
     activity.stripTest = { count: toCount(row.total) };
+    map.set(row.fieldId, activity);
+  }
+
+  const fieldVisitRows = await db
+    .select({
+      fieldId: fieldVisits.fieldId,
+      total: count(),
+    })
+    .from(fieldVisits)
+    .where(inArray(fieldVisits.fieldId, fieldIds))
+    .groupBy(fieldVisits.fieldId);
+
+  for (const row of fieldVisitRows) {
+    const activity = map.get(row.fieldId) ?? emptyFieldActivity();
+    activity.fieldVisit = { count: toCount(row.total) };
     map.set(row.fieldId, activity);
   }
 

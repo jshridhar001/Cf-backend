@@ -3,6 +3,7 @@ import { fromNodeHeaders } from "better-auth/node";
 import { config } from "dotenv";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
+import { createRouteHandler } from "uploadthing/fastify";
 import { adminRoutes } from "@/features/access-control/admin.routes.js";
 import { coldStorageGatePassRoutes } from "@/features/cold-storage-gate-pass/cold-storage-gate-pass.routes.js";
 import { dashboardRoutes } from "@/features/dashboard/dashboard.routes.js";
@@ -15,6 +16,7 @@ import { seedContractsRoutes } from "@/features/seed-contracts/seed-contracts.ro
 import { seedDispatchRoutes } from "@/features/seed-dispatch/seed-dispatch.routes.js";
 import { seedRequisitionsRoutes } from "@/features/seed-requisitions/seed-requisitions.routes.js";
 import { stockTransferRoutes } from "@/features/stock-transfer/stock-transfer.routes.js";
+import { uploadRouter } from "@/features/uploads/upload.router.js";
 import { auth } from "@/lib/auth.js";
 import { authPlugin } from "@/plugins/auth.js";
 
@@ -50,7 +52,15 @@ export const buildApp = async (): Promise<FastifyInstance> => {
     origin: process.env.CORS_ORIGIN || clientOrigin,
     credentials: false,
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "b3", "traceparent"],
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+      "X-Requested-With",
+      "x-uploadthing-package",
+      "x-uploadthing-version",
+      "b3",
+      "traceparent",
+    ],
     exposedHeaders: ["set-auth-token"],
     maxAge: 86400,
   });
@@ -88,6 +98,9 @@ export const buildApp = async (): Promise<FastifyInstance> => {
     prefix: "/api/v1/cold-storage-gate-passes",
   });
   await fastify.register(stockTransferRoutes, { prefix: "/api/v1/stock-transfers" });
+  await fastify.register(createRouteHandler, {
+    router: uploadRouter,
+  });
 
   fastify.get("/health", () => ({
     status: "ok",

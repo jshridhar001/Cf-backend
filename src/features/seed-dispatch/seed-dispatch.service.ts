@@ -1,12 +1,17 @@
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/db/index.js";
 import { facilities, generations, seedSizes } from "@/db/schema/masters.js";
+import { seedContracts } from "@/db/schema/seed-contract.js";
 import {
   dispatches,
   dispatchRequisitionSizeLines,
   dispatchRequisitions,
 } from "@/db/schema/seed-dispatch.js";
-import { seedRequisitionDeliveries, seedRequisitions } from "@/db/schema/seed-requisition.js";
+import { seedRequisitions } from "@/db/schema/seed-requisition.js";
+import {
+  seedContractColumns,
+  seedContractEmbed,
+} from "@/features/seed-contracts/seed-contracts.service.js";
 import {
   acresFromBags,
   assertAcresLinesWithinMaxBags,
@@ -25,20 +30,46 @@ import type {
 } from "@/features/seed-dispatch/seed-dispatch.schema.js";
 import { debitFarmerStockFromLot } from "@/features/seed-dispatch/stock-balance.js";
 
+const idAndName = { id: true, name: true } as const;
+
+const dispatchColumns = {
+  createdById: false,
+} as const;
+
 const dispatchWith = {
+  createdBy: {
+    columns: { id: true, name: true, email: true },
+  },
   dispatchRequisitions: {
+    columns: {
+      dispatchId: false,
+      contractId: false,
+      requisitionId: false,
+    },
     with: {
+      contract: {
+        columns: seedContractColumns,
+        with: seedContractEmbed,
+      },
       requisition: {
+        columns: { contractId: false, createdById: false },
         with: {
-          farmer: true,
-          variety: true,
+          createdBy: {
+            columns: { id: true, name: true, email: true },
+          },
         },
       },
       sizeLines: {
+        columns: {
+          dispatchRequisitionId: false,
+          facilityId: false,
+          sizeId: false,
+          generationId: false,
+        },
         with: {
-          facility: true,
-          size: true,
-          generation: true,
+          facility: { columns: idAndName },
+          size: { columns: idAndName },
+          generation: { columns: idAndName },
         },
       },
     },
@@ -115,6 +146,7 @@ function resolvedNetWeight(gross: string | null, tare: string | null): string | 
 async function loadDispatch(id: string) {
   return await db.query.dispatches.findFirst({
     where: eq(dispatches.id, id),
+    columns: dispatchColumns,
     with: dispatchWith,
   });
 }
@@ -135,6 +167,7 @@ export const seedDispatchesService = {
   async getAllDispatches() {
     return await db.query.dispatches.findMany({
       orderBy: [desc(dispatches.createdAt)],
+      columns: dispatchColumns,
       with: dispatchWith,
     });
   },
@@ -146,8 +179,8 @@ export const seedDispatchesService = {
   async createDispatch(data: CreateDispatchBody, createdById: string) {
     return await runDispatchFlow(async () => {
       const createdId = await db.transaction(async (tx) => {
-        const requisitionIds = [...new Set(data.requisitions.map((stop) => stop.requisitionId))];
-        const deliveryIds = data.requisitions.map((stop) => stop.deliveryId);
+        const contractIds = [...new Set(data.requisitions.map((stop) => stop.contractId))];
+        const requisitionIds = data.requisitions.map((stop) => stop.requisitionId);
         const sizeIds = [
           ...new Set(
             data.requisitions.flatMap((stop) => stop.sizeLines.map((line) => line.sizeId)),
@@ -164,23 +197,23 @@ export const seedDispatchesService = {
           ),
         ];
 
+        const contractRows = await tx
+          .select()
+          .from(seedContracts)
+          .where(inArray(seedContracts.id, contractIds))
+          .for("update");
+
+        if (contractRows.length !== contractIds.length) {
+          throw new DispatchFlowError("invalid_requisition", "Invalid seed contract");
+        }
+
         const requisitionRows = await tx
           .select()
           .from(seedRequisitions)
           .where(inArray(seedRequisitions.id, requisitionIds))
           .for("update");
-
         if (requisitionRows.length !== requisitionIds.length) {
-          throw new DispatchFlowError("invalid_requisition", "Invalid seed requisition");
-        }
-
-        const deliveryRows = await tx
-          .select()
-          .from(seedRequisitionDeliveries)
-          .where(inArray(seedRequisitionDeliveries.id, deliveryIds))
-          .for("update");
-        if (deliveryRows.length !== deliveryIds.length) {
-          throw new DispatchFlowError("invalid_requisition", "Invalid approved delivery");
+          throw new DispatchFlowError("invalid_requisition", "Invalid approved seed requisition");
         }
 
         const sizeRows =
@@ -224,7 +257,7 @@ export const seedDispatchesService = {
 
         const priorUsageRows = await tx
           .select({
-            deliveryId: dispatchRequisitions.deliveryId,
+            requisitionId: dispatchRequisitions.requisitionId,
             bagQuantity: dispatchRequisitionSizeLines.bagQuantity,
             bagsPerAcre: seedSizes.seedBagsPerAcre,
           })
@@ -237,53 +270,53 @@ export const seedDispatchesService = {
           .innerJoin(seedSizes, eq(dispatchRequisitionSizeLines.sizeId, seedSizes.id))
           .where(
             and(
-              inArray(dispatchRequisitions.deliveryId, deliveryIds),
+              inArray(dispatchRequisitions.requisitionId, requisitionIds),
               ne(dispatches.status, "NULL"),
             ),
           );
 
-        const usageByDelivery = new Map<string, DeliveryUsage>();
+        const usageByRequisition = new Map<string, DeliveryUsage>();
         for (const row of priorUsageRows) {
-          if (!row.deliveryId) continue;
-          const current = usageByDelivery.get(row.deliveryId) ?? emptyUsage();
+          if (!row.requisitionId) continue;
+          const current = usageByRequisition.get(row.requisitionId) ?? emptyUsage();
           current.bags += row.bagQuantity;
           current.acres = roundDecimal(
             current.acres + acresFromBags(row.bagQuantity, row.bagsPerAcre ?? 0),
           );
-          usageByDelivery.set(row.deliveryId, current);
+          usageByRequisition.set(row.requisitionId, current);
         }
 
         const sizeById = new Map(sizeRows.map((row) => [row.id, row]));
+        const contractById = new Map(contractRows.map((row) => [row.id, row]));
         const requisitionById = new Map(requisitionRows.map((row) => [row.id, row]));
-        const deliveryById = new Map(deliveryRows.map((row) => [row.id, row]));
         const facilityBagTotals = new Map<string, number>();
 
         for (const stop of data.requisitions) {
+          const contract = contractById.get(stop.contractId);
           const requisition = requisitionById.get(stop.requisitionId);
-          const delivery = deliveryById.get(stop.deliveryId);
-          if (!requisition || !delivery || delivery.requisitionId !== stop.requisitionId) {
-            throw new DispatchFlowError("invalid_requisition", "Invalid approved delivery");
+          if (!contract || !requisition || requisition.contractId !== stop.contractId) {
+            throw new DispatchFlowError("invalid_requisition", "Invalid approved seed requisition");
           }
-          if (delivery.status !== "APPROVED") {
+          if (requisition.status !== "APPROVED") {
             throw new DispatchFlowError(
               "not_approved",
-              "Only approved deliveries can be dispatched",
+              "Only approved seed requisitions can be dispatched",
             );
           }
 
-          const row = quantityRow(requisition);
+          const row = quantityRow(contract);
           const acresBased = isAcresBasedRequisition(row);
-          const usage = usageByDelivery.get(stop.deliveryId) ?? emptyUsage();
+          const usage = usageByRequisition.get(stop.requisitionId) ?? emptyUsage();
           const bagLines = stop.sizeLines.map((line) => ({
             quantity: line.bagQuantity,
             bagsPerAcre: sizeById.get(line.sizeId)?.seedBagsPerAcre ?? 0,
           }));
           const bagTotal = stop.sizeLines.reduce((sum, line) => sum + line.bagQuantity, 0);
           const lotRemaining = acresBased
-            ? Math.max(0, roundDecimal(parseDecimal(delivery.acres) - usage.acres))
-            : Math.max(0, (delivery.bags ?? 0) - usage.bags);
-          const requisitionRemaining = acresBased ? getRemainingAcres(row) : getRemainingBags(row);
-          const cap = Math.min(lotRemaining, requisitionRemaining);
+            ? Math.max(0, roundDecimal(parseDecimal(requisition.acres) - usage.acres))
+            : Math.max(0, (requisition.bags ?? 0) - usage.bags);
+          const contractRemaining = acresBased ? getRemainingAcres(row) : getRemainingBags(row);
+          const cap = Math.min(lotRemaining, contractRemaining);
 
           if (acresBased) {
             try {
@@ -296,19 +329,19 @@ export const seedDispatchesService = {
           } else if (bagTotal > cap) {
             throw new DispatchFlowError(
               "quantity_exceeded",
-              "Dispatch quantity exceeds the remaining quantity for this approved delivery.",
+              "Dispatch quantity exceeds the remaining quantity for this approved seed requisition.",
             );
           }
 
           const consumedAcres = acresBased ? sumAcresFromBagLines(bagLines) : 0;
-          usageByDelivery.set(stop.deliveryId, {
+          usageByRequisition.set(stop.requisitionId, {
             bags: usage.bags + bagTotal,
             acres: roundDecimal(usage.acres + consumedAcres),
           });
-          requisition.fulfilledBags = (requisition.fulfilledBags ?? 0) + bagTotal;
+          contract.fulfilledBags = (contract.fulfilledBags ?? 0) + bagTotal;
           if (acresBased) {
-            requisition.fulfilledAcres = formatDecimal(
-              parseDecimal(requisition.fulfilledAcres) + consumedAcres,
+            contract.fulfilledAcres = formatDecimal(
+              parseDecimal(contract.fulfilledAcres) + consumedAcres,
             );
           }
 
@@ -339,17 +372,17 @@ export const seedDispatchesService = {
           .returning({ id: dispatches.id });
 
         for (const stop of data.requisitions) {
-          const requisition = requisitionById.get(stop.requisitionId);
-          if (!requisition) {
-            throw new DispatchFlowError("invalid_requisition", "Invalid seed requisition");
+          const contract = contractById.get(stop.contractId);
+          if (!contract) {
+            throw new DispatchFlowError("invalid_requisition", "Invalid seed contract");
           }
 
           const [insertedStop] = await tx
             .insert(dispatchRequisitions)
             .values({
               dispatchId: created.id,
+              contractId: stop.contractId,
               requisitionId: stop.requisitionId,
-              deliveryId: stop.deliveryId,
               status: "PENDING",
             })
             .returning({ id: dispatchRequisitions.id });
@@ -365,14 +398,14 @@ export const seedDispatchesService = {
           );
         }
 
-        for (const requisition of requisitionById.values()) {
+        for (const contract of contractById.values()) {
           await tx
-            .update(seedRequisitions)
+            .update(seedContracts)
             .set({
-              fulfilledBags: requisition.fulfilledBags ?? 0,
-              fulfilledAcres: requisition.fulfilledAcres ?? "0",
+              fulfilledBags: contract.fulfilledBags ?? 0,
+              fulfilledAcres: contract.fulfilledAcres ?? "0",
             })
-            .where(eq(seedRequisitions.id, requisition.id));
+            .where(eq(seedContracts.id, contract.id));
         }
 
         for (const [facilityId, bags] of facilityBagTotals) {
@@ -404,7 +437,7 @@ export const seedDispatchesService = {
             dispatchRequisitions: {
               with: {
                 sizeLines: true,
-                requisition: true,
+                contract: true,
               },
             },
           },
@@ -434,18 +467,18 @@ export const seedDispatchesService = {
             ? await tx.select().from(seedSizes).where(inArray(seedSizes.id, sizeIds))
             : [];
         const sizeById = new Map(sizeRows.map((row) => [row.id, row]));
-        const fulfilledByRequisition = new Map<string, { bags: number; acres: number }>();
+        const fulfilledByContract = new Map<string, { bags: number; acres: number }>();
 
         for (const stop of dispatch.dispatchRequisitions) {
-          const requisition = stop.requisition;
-          if (!requisition) continue;
+          const contract = stop.contract;
+          if (!contract) continue;
 
           if (stop.status === "RECEIVED") {
             try {
               await debitFarmerStockFromLot(tx, {
                 dispatchRequisitionId: stop.id,
-                farmerId: requisition.farmerId,
-                varietyId: requisition.varietyId,
+                farmerId: contract.farmerId,
+                varietyId: contract.varietyId,
               });
             } catch (error) {
               if (error instanceof Error && error.message.includes("Stock debit")) {
@@ -456,12 +489,12 @@ export const seedDispatchesService = {
           }
 
           const bagTotal = stop.sizeLines.reduce((sum, line) => sum + line.bagQuantity, 0);
-          const running = fulfilledByRequisition.get(requisition.id) ?? {
-            bags: requisition.fulfilledBags ?? 0,
-            acres: parseDecimal(requisition.fulfilledAcres),
+          const running = fulfilledByContract.get(contract.id) ?? {
+            bags: contract.fulfilledBags ?? 0,
+            acres: parseDecimal(contract.fulfilledAcres),
           };
           const nextFulfilledBags = Math.max(0, running.bags - bagTotal);
-          const row = quantityRow(requisition);
+          const row = quantityRow(contract);
           const nextFulfilledAcres = isAcresBasedRequisition(row)
             ? Math.max(
                 0,
@@ -476,20 +509,20 @@ export const seedDispatchesService = {
                 ),
               )
             : running.acres;
-          fulfilledByRequisition.set(requisition.id, {
+          fulfilledByContract.set(contract.id, {
             bags: nextFulfilledBags,
             acres: nextFulfilledAcres,
           });
 
           await tx
-            .update(seedRequisitions)
+            .update(seedContracts)
             .set({
               fulfilledBags: nextFulfilledBags,
               ...(isAcresBasedRequisition(row)
                 ? { fulfilledAcres: formatDecimal(nextFulfilledAcres) }
                 : {}),
             })
-            .where(eq(seedRequisitions.id, requisition.id));
+            .where(eq(seedContracts.id, contract.id));
 
           for (const line of stop.sizeLines) {
             await tx

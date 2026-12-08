@@ -44,7 +44,7 @@ export async function seedDispatchesData() {
   }
 
   const approvedRequisitions = await db
-    .select({ id: seedRequisitions.id })
+    .select({ id: seedRequisitions.id, contractId: seedRequisitions.contractId })
     .from(seedRequisitions)
     .where(eq(seedRequisitions.status, "APPROVED"))
     .limit(2);
@@ -79,8 +79,18 @@ export async function seedDispatchesData() {
   const inTransitStops = await db
     .insert(dispatchRequisitions)
     .values([
-      { dispatchId: inTransit.id, requisitionId: firstRequisition.id, status: "PENDING" },
-      { dispatchId: inTransit.id, requisitionId: secondRequisition.id, status: "PENDING" },
+      {
+        dispatchId: inTransit.id,
+        contractId: firstRequisition.contractId,
+        requisitionId: firstRequisition.id,
+        status: "PENDING",
+      },
+      {
+        dispatchId: inTransit.id,
+        contractId: secondRequisition.contractId,
+        requisitionId: secondRequisition.id,
+        status: "PENDING",
+      },
     ])
     .returning({ id: dispatchRequisitions.id });
 
@@ -116,6 +126,7 @@ export async function seedDispatchesData() {
     .insert(dispatchRequisitions)
     .values({
       dispatchId: delivered.id,
+      contractId: firstRequisition.contractId,
       requisitionId: firstRequisition.id,
       status: "RECEIVED",
       receivedAt,

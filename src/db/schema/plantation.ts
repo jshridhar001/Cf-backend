@@ -14,7 +14,7 @@ import {
 import { user } from "@/db/schema/access-control.js";
 import { farmerFields } from "@/db/schema/fields.js";
 import { seedSizes, varieties } from "@/db/schema/masters.js";
-import { seedRequisitions } from "@/db/schema/seed-requisition.js";
+import { seedContracts } from "@/db/schema/seed-contract.js";
 
 export const fieldPlantations = pgTable(
   "field_plantation",
@@ -41,7 +41,7 @@ export const fieldPlantations = pgTable(
 
     endDate: date("end_date", { mode: "string" }),
 
-    requisitionId: uuid("requisition_id").references(() => seedRequisitions.id, {
+    contractId: uuid("contract_id").references(() => seedContracts.id, {
       onDelete: "restrict",
     }),
 
@@ -88,9 +88,9 @@ export const fieldPlantationsRelations = relations(fieldPlantations, ({ one }) =
     references: [seedSizes.id],
   }),
 
-  requisition: one(seedRequisitions, {
-    fields: [fieldPlantations.requisitionId],
-    references: [seedRequisitions.id],
+  contract: one(seedContracts, {
+    fields: [fieldPlantations.contractId],
+    references: [seedContracts.id],
   }),
 
   createdBy: one(user, {

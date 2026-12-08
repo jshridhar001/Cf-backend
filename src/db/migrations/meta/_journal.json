@@ -274,6 +274,48 @@
       "when": 1795541949281,
       "tag": "0038_farmer_confirmation_otp",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796200000000,
+      "tag": "0039_rename_seed_contracts_and_requisitions",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796300000000,
+      "tag": "0040_harvesting_advisory_activity",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796400000000,
+      "tag": "0041_field_officer_attendance",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796500000000,
+      "tag": "0042_drop_individual_farmer_account_type",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796600000000,
+      "tag": "0043_seed_requisition_created_by",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796700000000,
+      "tag": "0044_attendance_location_kms",
+      "breakpoints": true
     }
   ]
 }

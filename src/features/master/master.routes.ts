@@ -1,18 +1,18 @@
 import type { FastifyInstance } from "fastify";
+import { districtRoutes } from "@/features/master/districts/districts.routes.js";
+import { facilityRoutes } from "@/features/master/facilities/facilities.routes.js";
+import { facilityStockRoutes } from "@/features/master/facility-stock/facility-stock.routes.js";
+import { generationRoutes } from "@/features/master/generations/generations.routes.js";
+import { pincodeRoutes } from "@/features/master/pincodes/pincodes.routes.js";
+import { policeStationRoutes } from "@/features/master/police-stations/police-stations.routes.js";
+import { postOfficeRoutes } from "@/features/master/post-offices/post-offices.routes.js";
+import { seedSizeRoutes } from "@/features/master/seed-size/seed-size.routes.js";
+import { stateRoutes } from "@/features/master/states/states.routes.js";
+import { stationRoutes } from "@/features/master/stations/stations.routes.js";
+import { tuberSizeRoutes } from "@/features/master/tuber-size/tuber-size.routes.js";
+import { varietyRoutes } from "@/features/master/varieties/varieties.routes.js";
+import { villageRoutes } from "@/features/master/villages/villages.routes.js";
 import { requireMasterAccess } from "@/middleware/require-head-office.js";
-import { districtRoutes } from "./districts/districts.routes.js";
-import { facilityRoutes } from "./facilities/facilities.routes.js";
-import { facilityStockRoutes } from "./facility-stock/facility-stock.routes.js";
-import { generationRoutes } from "./generations/generations.routes.js";
-import { pincodeRoutes } from "./pincodes/pincodes.routes.js";
-import { policeStationRoutes } from "./police-stations/police-stations.routes.js";
-import { postOfficeRoutes } from "./post-offices/post-offices.routes.js";
-import { seedSizeRoutes } from "./seed-size/seed-size.routes.js";
-import { stateRoutes } from "./states/states.routes.js";
-import { stationRoutes } from "./stations/stations.routes.js";
-import { tuberSizeRoutes } from "./tuber-size/tuber-size.routes.js";
-import { varietyRoutes } from "./varieties/varieties.routes.js";
-import { villageRoutes } from "./villages/villages.routes.js";
 
 export async function masterRoutes(fastify: FastifyInstance) {
   // Reads are available to any signed-in role. Writes stay head office.

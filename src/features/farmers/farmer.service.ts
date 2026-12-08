@@ -15,16 +15,18 @@ import {
   varieties,
   villages,
 } from "@/db/schema/masters.js";
+import { seedContracts } from "@/db/schema/seed-contract.js";
 import {
   dispatches,
   dispatchRequisitionSizeLines,
   dispatchRequisitions,
 } from "@/db/schema/seed-dispatch.js";
-import { seedRequisitions } from "@/db/schema/seed-requisition.js";
 import type { CreateFarmerBody, FarmerReportQuery } from "@/features/farmers/farmer.schema.js";
 import { buildFarmerSeedReportRow } from "@/features/farmers/farmer-report.js";
 
 const expectedSeedSizes = alias(seedSizes, "expected_seed_size");
+
+const idAndName = { id: true, name: true } as const;
 
 const farmerAddressWith = {
   family: true,
@@ -39,7 +41,7 @@ const farmerAddressWith = {
 
 type FarmerFamilyLink = {
   familyId: string | null;
-  accountType: "INDIVIDUAL" | "FAMILY_PRIMARY" | "FAMILY_MEMBER";
+  accountType: "FAMILY_PRIMARY" | "FAMILY_MEMBER";
 };
 
 type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -57,14 +59,6 @@ async function resolveFamilyId(
   data: CreateFarmerBody,
   existing?: FarmerFamilyLink,
 ) {
-  if (!data.accountType) {
-    return existing?.familyId ?? null;
-  }
-
-  if (data.accountType === "INDIVIDUAL") {
-    return null;
-  }
-
   if (data.accountType === "FAMILY_MEMBER") {
     return data.familyId ?? null;
   }
@@ -96,17 +90,38 @@ export const farmersService = {
       orderBy: [asc(farmers.name)],
       with: {
         ...farmerAddressWith,
-        seedRequisitions: {
-          orderBy: (seedRequisitions, { desc }) => [desc(seedRequisitions.createdAt)],
+        seedContracts: {
+          orderBy: (seedContracts, { desc }) => [desc(seedContracts.createdAt)],
           with: {
             variety: true,
-            deliveries: {
-              orderBy: (deliveries, { asc }) => [asc(deliveries.deliveryDate)],
+            requisitions: {
+              orderBy: (requisitions, { asc }) => [asc(requisitions.deliveryDate)],
             },
           },
         },
       },
     });
+  },
+
+  async getFarmerById(id: string) {
+    const [farmer] = await findFarmersWithDetail(eq(farmers.id, id));
+    if (!farmer) return null;
+    return shapeFarmerDetail(farmer);
+  },
+
+  async getFamilyById(id: string) {
+    const family = await db.query.farmerFamilies.findFirst({
+      where: eq(farmerFamilies.id, id),
+      with: { station: true },
+    });
+
+    if (!family) return null;
+
+    const members = await findFarmersWithDetail(eq(farmers.familyId, id));
+    return {
+      ...family,
+      members: members.map(shapeFarmerDetail).sort(compareFamilyMembers),
+    };
   },
 
   async getFarmerStock(farmerId: string) {
@@ -271,12 +286,12 @@ export const farmersService = {
 
     const requisitionQuery = db
       .select({
-        requisitionId: seedRequisitions.id,
-        status: seedRequisitions.status,
-        requisitionDate: seedRequisitions.requisitionDate,
-        contractDate: seedRequisitions.contractDate,
-        requestedBags: seedRequisitions.requestedBags,
-        requestedAcres: seedRequisitions.requestedAcres,
+        requisitionId: seedContracts.id,
+        status: seedContracts.status,
+        requisitionDate: seedContracts.requisitionDate,
+        contractDate: seedContracts.contractDate,
+        requestedBags: seedContracts.requestedBags,
+        requestedAcres: seedContracts.requestedAcres,
         farmerId: farmers.id,
         farmerName: farmers.name,
         accountNumber: farmers.accountNumber,
@@ -290,12 +305,12 @@ export const farmersService = {
         expectedSizeName: expectedSeedSizes.name,
         expectedSeedBagsPerAcre: expectedSeedSizes.seedBagsPerAcre,
       })
-      .from(seedRequisitions)
-      .innerJoin(farmers, eq(seedRequisitions.farmerId, farmers.id))
+      .from(seedContracts)
+      .innerJoin(farmers, eq(seedContracts.farmerId, farmers.id))
       .innerJoin(stations, eq(farmers.stationId, stations.id))
-      .innerJoin(varieties, eq(seedRequisitions.varietyId, varieties.id))
+      .innerJoin(varieties, eq(seedContracts.varietyId, varieties.id))
       .leftJoin(farmerFamilies, eq(farmers.familyId, farmerFamilies.id))
-      .leftJoin(expectedSeedSizes, eq(seedRequisitions.expectedSizeId, expectedSeedSizes.id));
+      .leftJoin(expectedSeedSizes, eq(seedContracts.expectedSizeId, expectedSeedSizes.id));
 
     const filteredRequisitions = requisitionWhere
       ? requisitionQuery.where(requisitionWhere)
@@ -303,7 +318,7 @@ export const farmersService = {
 
     const sizeQuery = db
       .select({
-        requisitionId: dispatchRequisitions.requisitionId,
+        requisitionId: dispatchRequisitions.contractId,
         sizeId: seedSizes.id,
         sizeName: seedSizes.name,
         seedBagsPerAcre: seedSizes.seedBagsPerAcre,
@@ -316,11 +331,11 @@ export const farmersService = {
       )
       .innerJoin(dispatches, eq(dispatchRequisitions.dispatchId, dispatches.id))
       .innerJoin(seedSizes, eq(dispatchRequisitionSizeLines.sizeId, seedSizes.id))
-      .innerJoin(seedRequisitions, eq(dispatchRequisitions.requisitionId, seedRequisitions.id))
-      .innerJoin(farmers, eq(seedRequisitions.farmerId, farmers.id))
+      .innerJoin(seedContracts, eq(dispatchRequisitions.contractId, seedContracts.id))
+      .innerJoin(farmers, eq(seedContracts.farmerId, farmers.id))
       .where(sizeWhere)
       .groupBy(
-        dispatchRequisitions.requisitionId,
+        dispatchRequisitions.contractId,
         seedSizes.id,
         seedSizes.name,
         seedSizes.seedBagsPerAcre,
@@ -331,8 +346,8 @@ export const farmersService = {
         asc(farmers.name),
         asc(farmers.accountNumber),
         asc(varieties.name),
-        asc(seedRequisitions.contractDate),
-        asc(seedRequisitions.id),
+        asc(seedContracts.contractDate),
+        asc(seedContracts.id),
       ),
       sizeQuery,
     ]);
@@ -390,9 +405,9 @@ export const farmersService = {
 function reportConditions(query: FarmerReportQuery): SQL[] {
   const conditions: SQL[] = [];
   if (query.stationId) conditions.push(eq(farmers.stationId, query.stationId));
-  if (query.farmerId) conditions.push(eq(seedRequisitions.farmerId, query.farmerId));
-  if (query.varietyId) conditions.push(eq(seedRequisitions.varietyId, query.varietyId));
-  if (query.status) conditions.push(eq(seedRequisitions.status, query.status));
+  if (query.farmerId) conditions.push(eq(seedContracts.farmerId, query.farmerId));
+  if (query.varietyId) conditions.push(eq(seedContracts.varietyId, query.varietyId));
+  if (query.status) conditions.push(eq(seedContracts.status, query.status));
   return conditions;
 }
 
@@ -400,6 +415,129 @@ function combineConditions(conditions: SQL[]): SQL | undefined {
   const [first, ...rest] = conditions;
   if (!first) return undefined;
   return rest.reduce<SQL>((current, condition) => and(current, condition) ?? current, first);
+}
+
+async function findFarmersWithDetail(where: SQL) {
+  return await db.query.farmers.findMany({
+    where,
+    orderBy: [asc(farmers.name)],
+    with: {
+      ...farmerAddressWith,
+      seedContracts: {
+        orderBy: (contracts, { desc }) => [desc(contracts.createdAt)],
+        columns: { createdById: false },
+        with: {
+          createdBy: { columns: { id: true, name: true, email: true } },
+          variety: { columns: idAndName },
+          expectedSize: { columns: { id: true, name: true, seedBagsPerAcre: true } },
+          requisitions: {
+            orderBy: (requisitions, { asc, desc }) => [
+              asc(requisitions.deliveryDate),
+              desc(requisitions.createdAt),
+            ],
+          },
+          dispatchStops: {
+            with: {
+              dispatch: true,
+              requisition: {
+                columns: {
+                  id: true,
+                  deliveryDate: true,
+                  status: true,
+                  bags: true,
+                  acres: true,
+                },
+              },
+              sizeLines: {
+                with: {
+                  facility: { columns: idAndName },
+                  size: { columns: { id: true, name: true, seedBagsPerAcre: true } },
+                  generation: { columns: idAndName },
+                },
+              },
+            },
+          },
+        },
+      },
+      fields: {
+        orderBy: (fieldRows, { desc }) => [desc(fieldRows.createdAt)],
+        with: {
+          assignedOfficer: {
+            columns: {
+              id: true,
+              name: true,
+              email: true,
+              role: true,
+            },
+          },
+        },
+      },
+    },
+  });
+}
+
+function shapeFarmerDetail(farmer: Awaited<ReturnType<typeof findFarmersWithDetail>>[number]) {
+  const { seedContracts: loadedContracts, fields, ...profile } = farmer;
+  const requisitions = loadedContracts
+    .flatMap((contract) => contract.requisitions)
+    .sort((left, right) => {
+      const byDate = left.deliveryDate.getTime() - right.deliveryDate.getTime();
+      if (byDate !== 0) return byDate;
+      return right.createdAt.getTime() - left.createdAt.getTime();
+    });
+
+  type LoadedStop = (typeof loadedContracts)[number]["dispatchStops"][number];
+  const stopsByDispatchId = new Map<string, Array<Omit<LoadedStop, "dispatch">>>();
+  const dispatchById = new Map<string, LoadedStop["dispatch"]>();
+
+  for (const contract of loadedContracts) {
+    for (const stop of contract.dispatchStops) {
+      const { dispatch, ...rest } = stop;
+      const stops = stopsByDispatchId.get(dispatch.id) ?? [];
+      stops.push(rest);
+      stopsByDispatchId.set(dispatch.id, stops);
+      dispatchById.set(dispatch.id, dispatch);
+    }
+  }
+
+  const seedContracts = loadedContracts.map(
+    ({ requisitions: _requisitions, dispatchStops: _dispatchStops, ...contract }) => contract,
+  );
+
+  return {
+    ...profile,
+    seedContracts,
+    requisitions,
+    dispatches: [...dispatchById.values()]
+      .map((dispatch) => ({
+        ...dispatch,
+        stops: stopsByDispatchId.get(dispatch.id) ?? [],
+      }))
+      .sort(compareDispatches),
+    fields,
+  };
+}
+
+function compareFamilyMembers(
+  left: { accountType: string; name: string },
+  right: { accountType: string; name: string },
+) {
+  const rank = (accountType: string) => (accountType === "FAMILY_PRIMARY" ? 0 : 1);
+  const byRole = rank(left.accountType) - rank(right.accountType);
+  if (byRole !== 0) return byRole;
+  return left.name.localeCompare(right.name);
+}
+
+function compareDispatches(
+  left: { dispatchDate: Date | null; createdAt: Date },
+  right: { dispatchDate: Date | null; createdAt: Date },
+) {
+  const leftDate = left.dispatchDate?.getTime();
+  const rightDate = right.dispatchDate?.getTime();
+  if (leftDate != null && rightDate != null && leftDate !== rightDate) return rightDate - leftDate;
+  if (leftDate != null && rightDate == null) return -1;
+  if (leftDate == null && rightDate != null) return 1;
+  return right.createdAt.getTime() - left.createdAt.getTime();
 }
 
 function bagCount(value: string | null): number {

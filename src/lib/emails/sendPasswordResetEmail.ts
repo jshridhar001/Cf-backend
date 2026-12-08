@@ -1,4 +1,4 @@
-import { sendEmail } from "./send-email.js";
+import { sendEmail } from "@/lib/emails/send-email.js";
 
 export async function sendPasswordResetEmail(email: string, resetUrl: string) {
   const html = `

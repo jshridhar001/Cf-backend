@@ -1,6 +1,7 @@
 import { relations, sql } from "drizzle-orm";
 import { pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { user } from "@/db/schema/access-control.js";
+import { farmerFields } from "@/db/schema/fields.js";
 // Assuming all geographic master tables are exported from here
 import {
   districts,
@@ -11,11 +12,10 @@ import {
   stations,
   villages,
 } from "@/db/schema/masters.js";
-import { seedRequisitions } from "@/db/schema/seed-requisition.js";
+import { seedContracts } from "@/db/schema/seed-contract.js";
 
 // --- Enums ---
 export const farmerAccountTypeEnum = pgEnum("farmer_account_type", [
-  "INDIVIDUAL",
   "FAMILY_PRIMARY",
   "FAMILY_MEMBER",
 ]);
@@ -49,7 +49,7 @@ export const farmers = pgTable(
     bankName: text("bank_name").notNull(),
     bankAccountNumber: text("bank_account_number").notNull(),
     ifscCode: text("ifsc_code").notNull(),
-    accountType: farmerAccountTypeEnum("account_type").notNull().default("INDIVIDUAL"),
+    accountType: farmerAccountTypeEnum("account_type").notNull().default("FAMILY_PRIMARY"),
     status: farmerStatusEnum("status").notNull().default("ACTIVE"),
 
     // --- Geographic & Administrative References ---
@@ -86,12 +86,17 @@ export const farmers = pgTable(
 );
 
 // --- Relations ---
-export const farmerFamiliesRelations = relations(farmerFamilies, ({ many }) => ({
+export const farmerFamiliesRelations = relations(farmerFamilies, ({ one, many }) => ({
   members: many(farmers),
+  station: one(stations, {
+    fields: [farmerFamilies.stationId],
+    references: [stations.id],
+  }),
 }));
 
 export const farmersRelations = relations(farmers, ({ one, many }) => ({
-  seedRequisitions: many(seedRequisitions),
+  seedContracts: many(seedContracts),
+  fields: many(farmerFields),
   family: one(farmerFamilies, {
     fields: [farmers.familyId],
     references: [farmerFamilies.id],

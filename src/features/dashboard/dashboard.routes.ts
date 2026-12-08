@@ -12,4 +12,10 @@ export const dashboardRoutes: FastifyPluginAsyncZod = async (fastify) => {
     },
     dashboardController.getDailyActivityReport,
   );
+
+  fastify.get(
+    "/master-report",
+    { preHandler: requireDashboardAccess },
+    dashboardController.getMasterReport,
+  );
 };

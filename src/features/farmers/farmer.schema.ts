@@ -11,7 +11,7 @@ export const createFarmerBodySchema = z
     aadharNumber: z.string().min(1, "Aadhaar number must be provided"),
     stationId: z.string().uuid("Invalid station ID"),
     panNumber: z.string().min(1).optional(),
-    accountType: z.enum(["INDIVIDUAL", "FAMILY_PRIMARY", "FAMILY_MEMBER"]).optional(),
+    accountType: z.enum(["FAMILY_PRIMARY", "FAMILY_MEMBER"]),
     status: z.enum(["ACTIVE", "INACTIVE", "BLACKLISTED"]).optional(),
     villageId: z.string().uuid("Invalid village ID").optional(),
     postOfficeId: z.string().uuid("Invalid post office ID").optional(),
@@ -55,6 +55,12 @@ export const farmerIdParamSchema = z.object({
 });
 
 export type FarmerIdParam = z.infer<typeof farmerIdParamSchema>;
+
+export const familyIdParamSchema = z.object({
+  id: z.string().uuid("Invalid family ID"),
+});
+
+export type FamilyIdParam = z.infer<typeof familyIdParamSchema>;
 
 export const farmerReportQuerySchema = z.object({
   stationId: z.string().uuid("Invalid station ID").optional(),

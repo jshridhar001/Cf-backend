@@ -22,7 +22,9 @@
     "db:seed:farmers:2026": "tsx src/db/main_seed_scripts/seed-registered-farmers-2026.ts",
     "db:seed:requisitions": "tsx src/db/seed-script-requisitions.ts",
     "db:seed:dispatches": "tsx src/db/seed-script-dispatches.ts",
-    "db:seed:masters": "tsx src/db/seed-master.ts"
+    "db:seed:masters": "tsx src/db/seed-master.ts",
+    "db:backfill:task-offsets": "tsx src/db/backfill-field-task-offsets.ts",
+    "db:backfill:individual-to-families": "tsx src/db/backfill-individual-farmers-to-families.ts"
   },
   "lint-staged": {
     "src/**/*.ts": [

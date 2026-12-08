@@ -1,6 +1,6 @@
 import { desc, eq } from "drizzle-orm";
-import { db } from "../../../db/index.js";
-import { varieties } from "../../../db/schema/masters.js";
+import { db } from "@/db/index.js";
+import { varieties } from "@/db/schema/masters.js";
 
 export const varietiesService = {
   async getAllVarieties() {

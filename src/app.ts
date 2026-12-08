@@ -4,26 +4,21 @@ import { config } from "dotenv";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
 import { createRouteHandler } from "uploadthing/fastify";
-import { adminRoutes } from "./features/access-control/admin.routes.js";
-import { coldStorageGatePassRoutes } from "./features/cold-storage-gate-pass/cold-storage-gate-pass.routes.js";
-import { dashboardRoutes } from "./features/dashboard/dashboard.routes.js";
-import { dehaulmingRoutes } from "./features/dehaulming/dehaulming.routes.js";
-import { farmerRoutes } from "./features/farmers/farmer.routes.js";
-import { fieldTaskRoutes } from "./features/field-task/field-task.routes.js";
-import { fieldVisitRoutes } from "./features/field-visit/field-visit.routes.js";
-import { fieldRoutes } from "./features/fields/fields.routes.js";
-import { irrigationRoutes } from "./features/irrigation/irrigation.routes.js";
-import { masterRoutes } from "./features/master/master.routes.js";
-import { plantationRoutes } from "./features/plantation/plantation.routes.js";
-import { rougingRoutes } from "./features/rouging/rouging.routes.js";
-import { seedDispatchRoutes } from "./features/seed-dispatch/seed-dispatch.routes.js";
-import { googleDriveOAuthRoutes } from "./features/seed-requisition/google-drive/google-drive.routes.js";
-import { seedRequisitionRoutes } from "./features/seed-requisition/seed-requisition.routes.js";
-import { stockTransferRoutes } from "./features/stock-transfer/stock-transfer.routes.js";
-import { stripTestGroupRoutes } from "./features/strip-test/strip-test.routes.js";
-import { uploadRouter } from "./features/uploads/upload.router.js";
-import { auth } from "./lib/auth.js";
-import { authPlugin } from "./plugins/auth.js";
+import { adminRoutes } from "@/features/access-control/admin.routes.js";
+import { coldStorageGatePassRoutes } from "@/features/cold-storage-gate-pass/cold-storage-gate-pass.routes.js";
+import { dashboardRoutes } from "@/features/dashboard/dashboard.routes.js";
+import { farmerRoutes } from "@/features/farmers/farmer.routes.js";
+import { fieldOfficerRoutes } from "@/features/field-officer/field-officer.routes.js";
+import { fieldOperationsRoutes } from "@/features/field-operations/field-operations.routes.js";
+import { masterRoutes } from "@/features/master/master.routes.js";
+import { googleDriveOAuthRoutes } from "@/features/seed-contracts/google-drive/google-drive.routes.js";
+import { seedContractsRoutes } from "@/features/seed-contracts/seed-contracts.routes.js";
+import { seedDispatchRoutes } from "@/features/seed-dispatch/seed-dispatch.routes.js";
+import { seedRequisitionsRoutes } from "@/features/seed-requisitions/seed-requisitions.routes.js";
+import { stockTransferRoutes } from "@/features/stock-transfer/stock-transfer.routes.js";
+import { uploadRouter } from "@/features/uploads/upload.router.js";
+import { auth } from "@/lib/auth.js";
+import { authPlugin } from "@/plugins/auth.js";
 
 config();
 
@@ -53,16 +48,8 @@ export const buildApp = async (): Promise<FastifyInstance> => {
   fastify.setValidatorCompiler(validatorCompiler);
   fastify.setSerializerCompiler(serializerCompiler);
 
-  const allowedOrigins = [
-    "https://bhatti-agritech-cf.vercel.app",
-    clientOrigin,
-    ...(process.env.CORS_ORIGIN && process.env.CORS_ORIGIN !== clientOrigin
-      ? [process.env.CORS_ORIGIN]
-      : []),
-  ];
-
   await fastify.register(cors, {
-    origin: allowedOrigins,
+    origin: process.env.CORS_ORIGIN || clientOrigin,
     credentials: false,
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
     allowedHeaders: [
@@ -97,21 +84,16 @@ export const buildApp = async (): Promise<FastifyInstance> => {
 
   await fastify.register(adminRoutes, { prefix: "/api/v1/access-control" });
   await fastify.register(farmerRoutes, { prefix: "/api/v1/farmers" });
-  await fastify.register(fieldRoutes, { prefix: "/api/v1/fields" });
-  await fastify.register(plantationRoutes, { prefix: "/api/v1/plantations" });
-  await fastify.register(fieldTaskRoutes, { prefix: "/api/v1/field-tasks" });
   await fastify.register(dashboardRoutes, { prefix: "/api/v1/dashboard" });
-  await fastify.register(irrigationRoutes, { prefix: "/api/v1/irrigations" });
-  await fastify.register(dehaulmingRoutes, { prefix: "/api/v1/dehaulmings" });
-  await fastify.register(fieldVisitRoutes, { prefix: "/api/v1/field-visits" });
-  await fastify.register(rougingRoutes, { prefix: "/api/v1/rougings" });
-  await fastify.register(stripTestGroupRoutes, { prefix: "/api/v1/strip-test-groups" });
   await fastify.register(masterRoutes, { prefix: "/api/v1/masters" });
   await fastify.register(googleDriveOAuthRoutes, {
-    prefix: "/api/v1/seed-requisitions/google-drive",
+    prefix: "/api/v1/seed-contracts/google-drive",
   });
-  await fastify.register(seedRequisitionRoutes, { prefix: "/api/v1/seed-requisitions" });
+  await fastify.register(seedContractsRoutes, { prefix: "/api/v1/seed-contracts" });
+  await fastify.register(seedRequisitionsRoutes, { prefix: "/api/v1/seed-requisitions" });
   await fastify.register(seedDispatchRoutes, { prefix: "/api/v1/seed-dispatches" });
+  await fastify.register(fieldOperationsRoutes, { prefix: "/api/v1/field-operations" });
+  await fastify.register(fieldOfficerRoutes, { prefix: "/api/v1/field-officer" });
   await fastify.register(coldStorageGatePassRoutes, {
     prefix: "/api/v1/cold-storage-gate-passes",
   });
@@ -125,33 +107,6 @@ export const buildApp = async (): Promise<FastifyInstance> => {
     timestamp: new Date().toISOString(),
     service: "Bhatti-Agritech-Contract-Farming-Service",
   }));
-
-  // #region agent log
-  fastify.addHook("onResponse", (request, reply, done) => {
-    if (request.url.startsWith("/api/uploadthing")) {
-      fetch("http://127.0.0.1:7759/ingest/13b93d01-f7c6-4834-a452-38f96a73de4b", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Debug-Session-Id": "074174" },
-        body: JSON.stringify({
-          sessionId: "074174",
-          runId: "run1",
-          hypothesisId: "A,C,D",
-          location: "app.ts:onResponse",
-          message: "uploadthing request handled by backend",
-          data: {
-            method: request.method,
-            url: request.url,
-            statusCode: reply.statusCode,
-            hasAuthHeader: Boolean(request.headers.authorization),
-            hasUploadthingTokenEnv: Boolean(process.env.UPLOADTHING_TOKEN),
-          },
-          timestamp: Date.now(),
-        }),
-      }).catch(() => {});
-    }
-    done();
-  });
-  // #endregion
 
   fastify.setErrorHandler((error: Error, _request: FastifyRequest, reply: FastifyReply) => {
     fastify.log.error(error, "Unhandled error");

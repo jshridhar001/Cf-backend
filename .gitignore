@@ -58,3 +58,4 @@ Thumbs.db
 curls
 src/db/seed-users.ts
 src/db/seed-master.ts
+backups/

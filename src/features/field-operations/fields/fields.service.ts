@@ -23,8 +23,7 @@ const fieldWith = {
       accountNumber: true,
     },
     with: {
-      village: { columns: idAndName },
-      district: { columns: idAndName },
+      station: { columns: idAndName },
     },
   },
   assignedOfficer: {

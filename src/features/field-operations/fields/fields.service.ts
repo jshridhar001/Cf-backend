@@ -13,12 +13,18 @@ import type {
   UpdateFieldBody,
 } from "@/features/field-operations/fields/fields.schema.js";
 
+const idAndName = { id: true, name: true } as const;
+
 const fieldWith = {
   farmer: {
     columns: {
       id: true,
       name: true,
       accountNumber: true,
+    },
+    with: {
+      village: { columns: idAndName },
+      district: { columns: idAndName },
     },
   },
   assignedOfficer: {
@@ -30,8 +36,6 @@ const fieldWith = {
     },
   },
 } as const;
-
-const idAndName = { id: true, name: true } as const;
 
 const createdByColumns = { createdById: false } as const;
 

@@ -8,6 +8,7 @@ import { fieldPlantations } from "@/db/schema/plantation.js";
 import { fieldRougings } from "@/db/schema/rouging.js";
 import { fieldStripTestGroups, type fieldStripTests } from "@/db/schema/strip-test.js";
 import { createdByWith } from "@/features/field-operations/field-entry.js";
+import { reassignOpenFieldTasks } from "@/features/field-operations/field-task/field-task.service.js";
 import type {
   CreateFieldBody,
   UpdateFieldBody,
@@ -186,17 +187,44 @@ export const fieldsService = {
   },
 
   async updateField(id: string, data: UpdateFieldBody) {
-    const [updated] = await db
-      .update(farmerFields)
-      .set(data)
-      .where(eq(farmerFields.id, id))
-      .returning({ id: farmerFields.id });
+    const updated = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(farmerFields)
+        .set(data)
+        .where(eq(farmerFields.id, id))
+        .returning({ id: farmerFields.id });
+
+      if (row && data.assignedOfficerId) {
+        await reassignOpenFieldTasks(tx, {
+          fieldIds: [row.id],
+          assignedOfficerId: data.assignedOfficerId,
+        });
+      }
+      return row;
+    });
 
     if (!updated) {
       return undefined;
     }
 
     return await this.getFieldById(updated.id);
+  },
+
+  /** Reassigns all of a farmer's fields and their open tasks. */
+  async assignFarmerOfficer(farmerId: string, assignedOfficerId: string) {
+    return await db.transaction(async (tx) => {
+      const fields = await tx
+        .update(farmerFields)
+        .set({ assignedOfficerId })
+        .where(eq(farmerFields.farmerId, farmerId))
+        .returning({ id: farmerFields.id });
+
+      const taskCount = await reassignOpenFieldTasks(tx, {
+        fieldIds: fields.map((field) => field.id),
+        assignedOfficerId,
+      });
+      return { fieldCount: fields.length, taskCount };
+    });
   },
 
   async deleteField(id: string) {

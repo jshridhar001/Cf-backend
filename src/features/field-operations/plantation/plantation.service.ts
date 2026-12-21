@@ -66,6 +66,7 @@ async function findField(id: string) {
       id: farmerFields.id,
       farmerId: farmerFields.farmerId,
       acres: farmerFields.acres,
+      assignedOfficerId: farmerFields.assignedOfficerId,
     })
     .from(farmerFields)
     .where(eq(farmerFields.id, id))
@@ -135,6 +136,8 @@ async function assertPlantationRules(input: PlantationRulesInput) {
   if (contract && contract.varietyId !== input.varietyId) {
     throw new PlantationWriteError("Seed contract variety does not match the plantation variety.");
   }
+
+  return field;
 }
 
 export const plantationsService = {
@@ -162,7 +165,7 @@ export const plantationsService = {
     const endDate = data.endDate ?? null;
     const contractId = data.contractId ?? null;
 
-    await assertPlantationRules({
+    const field = await assertPlantationRules({
       fieldId: data.fieldId,
       varietyId: data.varietyId,
       sizeId: data.sizeId,
@@ -195,7 +198,7 @@ export const plantationsService = {
         plantationId: created.id,
         plantationStartDate: data.startDate,
         plantationEndDate: endDate,
-        assignedOfficerId: createdById,
+        assignedOfficerId: field.assignedOfficerId,
       });
 
       return created.id;

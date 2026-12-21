@@ -10,6 +10,7 @@ import {
   isUniqueViolation,
   postgresConstraint,
 } from "@/lib/postgres-errors.js";
+import { isHeadOfficeRole } from "@/lib/roles.js";
 
 function duplicateFieldMessage(constraint: string | undefined) {
   if (constraint === "unique_field_name_per_farmer") {
@@ -66,10 +67,24 @@ export async function getFieldById(
   return reply.send({ success: true, data: omitFieldKeys(field) });
 }
 
+function sendOfficerAssignmentForbidden(reply: FastifyReply) {
+  return reply.status(403).send({
+    success: false,
+    error: "Only head office can assign a field to another officer.",
+  });
+}
+
 export async function createField(
   request: FastifyRequest<{ Body: CreateFieldBody }>,
   reply: FastifyReply,
 ) {
+  if (
+    !isHeadOfficeRole(request.user?.role) &&
+    request.body.assignedOfficerId !== request.user?.id
+  ) {
+    return sendOfficerAssignmentForbidden(reply);
+  }
+
   try {
     const field = await fieldsService.createField(request.body);
     return reply.status(201).send({ success: true, data: field });
@@ -82,6 +97,10 @@ export async function updateField(
   request: FastifyRequest<{ Params: FieldIdParam; Body: UpdateFieldBody }>,
   reply: FastifyReply,
 ) {
+  if (request.body.assignedOfficerId !== undefined && !isHeadOfficeRole(request.user?.role)) {
+    return sendOfficerAssignmentForbidden(reply);
+  }
+
   try {
     const field = await fieldsService.updateField(request.params.id, request.body);
 

@@ -3,18 +3,24 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import type { PgTransaction } from "drizzle-orm/pg-core";
 import type { PostgresJsQueryResultHKT } from "drizzle-orm/postgres-js";
 import { db } from "@/db/index.js";
+import { fieldDehaulmings } from "@/db/schema/dehaulming.js";
 import { fieldTasks } from "@/db/schema/field-task.js";
 import type * as schema from "@/db/schema/index.js";
+import { fieldPlantations } from "@/db/schema/plantation.js";
 import { getDailyReport } from "@/features/field-operations/field-task/daily-report.service.js";
 import type {
   DailyReportQuery,
   ListFieldTaskQuery,
+  UpdateFieldTaskBody,
 } from "@/features/field-operations/field-task/field-task.schema.js";
 import {
+  addCalendarDays,
+  calendarDaysBetween,
   getPlantingBasedOffset,
   postDehaulmingWindows,
   shiftActivityWindow,
 } from "@/features/field-operations/field-task/task-offsets.js";
+import { refreshTaskScheduleOverrides } from "@/features/field-operations/field-task/task-schedule-settings.js";
 
 type DbExecutor = PgTransaction<
   PostgresJsQueryResultHKT,
@@ -89,6 +95,8 @@ type RescheduleFieldTasksInput = {
   plantationId: string;
   plantationStartDate: string;
   plantationEndDate: string | null;
+  /** Leave DONE and CANCELLED tasks untouched. */
+  onlyOpen?: boolean;
 };
 
 type CompleteFieldTaskInput = {
@@ -135,6 +143,7 @@ function windowForPostStep(
 }
 
 export async function scheduleFieldTasks(tx: DbExecutor, input: ScheduleFieldTasksInput) {
+  await refreshTaskScheduleOverrides();
   let previousTaskId: string | null = null;
   let plannedDehaulmingDue: string | null = null;
 
@@ -212,6 +221,9 @@ export async function scheduleFieldTasks(tx: DbExecutor, input: ScheduleFieldTas
 }
 
 export async function rescheduleFieldTasks(tx: DbExecutor, input: RescheduleFieldTasksInput) {
+  await refreshTaskScheduleOverrides();
+  const statusFilter = input.onlyOpen ? [inArray(fieldTasks.status, [...OPEN_TASK_STATUSES])] : [];
+
   for (const step of PLANTING_BASED_STEPS) {
     const window = plantingWindow(
       step.activityType,
@@ -230,6 +242,7 @@ export async function rescheduleFieldTasks(tx: DbExecutor, input: RescheduleFiel
         and(
           eq(fieldTasks.plantationId, input.plantationId),
           eq(fieldTasks.activityType, step.activityType),
+          ...statusFilter,
         ),
       );
   }
@@ -270,6 +283,7 @@ export async function rescheduleFieldTasks(tx: DbExecutor, input: RescheduleFiel
         and(
           eq(fieldTasks.plantationId, input.plantationId),
           eq(fieldTasks.activityType, step.activityType),
+          ...statusFilter,
         ),
       );
   }
@@ -285,6 +299,7 @@ export async function reschedulePostDehaulmingFieldTasks(
   tx: DbExecutor,
   input: ReschedulePostDehaulmingInput,
 ) {
+  await refreshTaskScheduleOverrides();
   for (const step of POST_DEHAULMING_STEPS) {
     const window = windowForPostStep(step.activityType, input.dehaulmingEndDate);
     const filters = [
@@ -305,6 +320,76 @@ export async function reschedulePostDehaulmingFieldTasks(
       })
       .where(and(...filters));
   }
+}
+
+/**
+ * Recomputes open task dates from the current offsets. Post-dehaulming steps use the
+ * actual dehaulming end date once dehaulming is done.
+ */
+export async function applyTaskScheduleToOpenTasks() {
+  const plantations = await db
+    .selectDistinct({
+      plantationId: fieldPlantations.id,
+      fieldId: fieldPlantations.fieldId,
+      startDate: fieldPlantations.startDate,
+      endDate: fieldPlantations.endDate,
+    })
+    .from(fieldTasks)
+    .innerJoin(fieldPlantations, eq(fieldPlantations.id, fieldTasks.plantationId))
+    .where(inArray(fieldTasks.status, [...OPEN_TASK_STATUSES]));
+
+  const dehaulmed = await db
+    .select({ plantationId: fieldTasks.plantationId, endDate: fieldDehaulmings.endDate })
+    .from(fieldTasks)
+    .innerJoin(fieldDehaulmings, eq(fieldDehaulmings.id, fieldTasks.completedDehaulmingId))
+    .where(and(eq(fieldTasks.activityType, "DEHAULMING"), eq(fieldTasks.status, "DONE")));
+  const dehaulmingEndByPlantation = new Map(
+    dehaulmed.map((row) => [row.plantationId, row.endDate]),
+  );
+
+  await db.transaction(async (tx) => {
+    for (const plantation of plantations) {
+      await rescheduleFieldTasks(tx, {
+        plantationId: plantation.plantationId,
+        plantationStartDate: plantation.startDate,
+        plantationEndDate: plantation.endDate,
+        onlyOpen: true,
+      });
+
+      const dehaulmingEndDate = dehaulmingEndByPlantation.get(plantation.plantationId);
+      if (dehaulmingEndDate) {
+        await reschedulePostDehaulmingFieldTasks(tx, {
+          fieldId: plantation.fieldId,
+          plantationId: plantation.plantationId,
+          dehaulmingEndDate,
+        });
+      }
+    }
+  });
+
+  return { plantations: plantations.length };
+}
+
+/** Moves every open task on these fields to the new officer. */
+export async function reassignOpenFieldTasks(
+  tx: DbExecutor,
+  input: { fieldIds: string[]; assignedOfficerId: string },
+) {
+  if (input.fieldIds.length === 0) {
+    return 0;
+  }
+
+  const updated = await tx
+    .update(fieldTasks)
+    .set({ assignedOfficerId: input.assignedOfficerId })
+    .where(
+      and(
+        inArray(fieldTasks.fieldId, input.fieldIds),
+        inArray(fieldTasks.status, [...OPEN_TASK_STATUSES]),
+      ),
+    )
+    .returning({ id: fieldTasks.id });
+  return updated.length;
 }
 
 export async function completeOpenFieldTask(tx: DbExecutor, input: CompleteFieldTaskInput) {
@@ -378,4 +463,58 @@ export const fieldTasksService = {
       with: fieldTaskWith,
     });
   },
+
+  /** Moving the due date shifts the whole start–end window by the same number of days. */
+  async updateFieldTask(id: string, body: UpdateFieldTaskBody): Promise<UpdateFieldTaskResult> {
+    const outcome = await db.transaction(async (tx) => {
+      const [task] = await tx
+        .select({
+          status: fieldTasks.status,
+          dueDate: fieldTasks.dueDate,
+          startDate: fieldTasks.startDate,
+          endDate: fieldTasks.endDate,
+        })
+        .from(fieldTasks)
+        .where(eq(fieldTasks.id, id))
+        .limit(1)
+        .for("update");
+
+      if (!task) {
+        return "not_found" as const;
+      }
+      if (!OPEN_TASK_STATUSES.includes(task.status as (typeof OPEN_TASK_STATUSES)[number])) {
+        return "closed" as const;
+      }
+
+      const shift = body.dueDate ? calendarDaysBetween(task.dueDate, body.dueDate) : 0;
+      await tx
+        .update(fieldTasks)
+        .set({
+          ...(body.dueDate
+            ? {
+                dueDate: body.dueDate,
+                startDate: addCalendarDays(task.startDate, shift),
+                endDate: addCalendarDays(task.endDate, shift),
+              }
+            : {}),
+          ...(body.assignedOfficerId ? { assignedOfficerId: body.assignedOfficerId } : {}),
+        })
+        .where(eq(fieldTasks.id, id));
+      return "updated" as const;
+    });
+
+    if (outcome !== "updated") {
+      return { status: outcome };
+    }
+    const task = await this.getFieldTaskById(id);
+    return task ? { status: "updated", task } : { status: "not_found" };
+  },
 };
+
+type UpdateFieldTaskResult =
+  | { status: "not_found" }
+  | { status: "closed" }
+  | {
+      status: "updated";
+      task: NonNullable<Awaited<ReturnType<typeof fieldTasksService.getFieldTaskById>>>;
+    };

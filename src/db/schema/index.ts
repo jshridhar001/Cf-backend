@@ -17,3 +17,4 @@ export * from "@/db/schema/seed-dispatch.js";
 export * from "@/db/schema/seed-requisition.js";
 export * from "@/db/schema/stock-transfer.js";
 export * from "@/db/schema/strip-test.js";
+export * from "@/db/schema/task-schedule-setting.js";

@@ -9,6 +9,7 @@ import { postOfficeRoutes } from "@/features/master/post-offices/post-offices.ro
 import { seedSizeRoutes } from "@/features/master/seed-size/seed-size.routes.js";
 import { stateRoutes } from "@/features/master/states/states.routes.js";
 import { stationRoutes } from "@/features/master/stations/stations.routes.js";
+import { taskScheduleRoutes } from "@/features/master/task-schedule/task-schedule.routes.js";
 import { tuberSizeRoutes } from "@/features/master/tuber-size/tuber-size.routes.js";
 import { varietyRoutes } from "@/features/master/varieties/varieties.routes.js";
 import { villageRoutes } from "@/features/master/villages/villages.routes.js";
@@ -31,4 +32,5 @@ export async function masterRoutes(fastify: FastifyInstance) {
   await fastify.register(districtRoutes, { prefix: "/districts" });
   await fastify.register(stateRoutes, { prefix: "/states" });
   await fastify.register(pincodeRoutes, { prefix: "/pincodes" });
+  await fastify.register(taskScheduleRoutes, { prefix: "/task-schedule" });
 }

@@ -1,4 +1,7 @@
+import { eq } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { db } from "@/db/index.js";
+import { farmers } from "@/db/schema/farmer.js";
 import type {
   CreateFarmerBody,
   FamilyIdParam,
@@ -6,6 +9,8 @@ import type {
   FarmerReportQuery,
 } from "@/features/farmers/farmer.schema.js";
 import { farmersService } from "@/features/farmers/farmer.service.js";
+import type { AssignFieldOfficerBody } from "@/features/field-operations/fields/fields.schema.js";
+import { fieldsService } from "@/features/field-operations/fields/fields.service.js";
 import {
   isForeignKeyViolation,
   isUniqueViolation,
@@ -65,6 +70,35 @@ export async function getFamilyById(
   }
 
   return reply.send({ success: true, data });
+}
+
+export async function assignFarmerOfficer(
+  request: FastifyRequest<{ Params: FarmerIdParam; Body: AssignFieldOfficerBody }>,
+  reply: FastifyReply,
+) {
+  const farmer = await db.query.farmers.findFirst({
+    where: eq(farmers.id, request.params.id),
+    columns: { id: true },
+  });
+  if (!farmer) {
+    return reply.status(404).send({ success: false, error: "Farmer not found." });
+  }
+
+  try {
+    const result = await fieldsService.assignFarmerOfficer(
+      farmer.id,
+      request.body.assignedOfficerId,
+    );
+    return reply.send({
+      success: true,
+      data: { reassignedFields: result.fieldCount, reassignedTasks: result.taskCount },
+    });
+  } catch (error) {
+    if (isForeignKeyViolation(error)) {
+      return reply.status(400).send({ success: false, error: "Invalid assigned officer." });
+    }
+    throw error;
+  }
 }
 
 export async function getFarmerStock(

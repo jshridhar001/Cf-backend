@@ -6,6 +6,7 @@ import {
   getPlantingBasedOffset,
   getPostStripOffset,
   postDehaulmingWindows,
+  setTaskScheduleOverrides,
   shiftActivityWindow,
 } from "@/features/field-operations/field-task/task-offsets.js";
 
@@ -92,6 +93,19 @@ describe("getPostStripOffset", () => {
     // Default lead is 14, which would land after harvest due (+5) → clamp to 4
     assert.equal(getPostStripOffset(dehaulmingEnd, harvestDue), 4);
     assert.equal(addCalendarDays(dehaulmingEnd, 4) < harvestDue, true);
+  });
+});
+
+describe("setTaskScheduleOverrides", () => {
+  it("uses saved offsets over defaults and ignores invalid values", () => {
+    setTaskScheduleOverrides({ ROUGING_OCT: 33, HARVEST_FEB: 0 });
+    try {
+      assert.equal(getPlantingBasedOffset("ROUGING", "2026-10-15"), 33);
+      assert.equal(getPlantingBasedOffset("ROUGING", "2026-11-01"), 35);
+      assert.equal(getHarvestCuringOffset("2027-02-01"), 27);
+    } finally {
+      setTaskScheduleOverrides({});
+    }
   });
 });
 

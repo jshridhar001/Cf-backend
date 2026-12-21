@@ -65,7 +65,18 @@ export const dailyReportQuerySchema = z
     "End date cannot be before the start date.",
   );
 
+export const updateFieldTaskBodySchema = z
+  .object({
+    dueDate: calendarDateSchema.optional(),
+    assignedOfficerId: z.string().trim().min(1, "Invalid officer ID").optional(),
+  })
+  .refine(
+    (value) => value.dueDate !== undefined || value.assignedOfficerId !== undefined,
+    "Provide a due date or an officer.",
+  );
+
 export type TaskActivityType = z.infer<typeof taskActivityTypeSchema>;
+export type UpdateFieldTaskBody = z.infer<typeof updateFieldTaskBodySchema>;
 export type TaskStatus = z.infer<typeof taskStatusSchema>;
 export type FieldTaskIdParam = z.infer<typeof fieldTaskIdParamSchema>;
 export type FieldTaskOfficerParam = z.infer<typeof fieldTaskOfficerParamSchema>;

@@ -37,6 +37,11 @@ export const fieldIdParamSchema = z.object({
   id: z.string().uuid("Invalid field ID"),
 });
 
+export const assignFieldOfficerBodySchema = z.object({
+  assignedOfficerId: z.string().trim().min(1, "Assigned officer must be provided"),
+});
+
 export type CreateFieldBody = z.infer<typeof createFieldBodySchema>;
+export type AssignFieldOfficerBody = z.infer<typeof assignFieldOfficerBodySchema>;
 export type UpdateFieldBody = z.infer<typeof updateFieldBodySchema>;
 export type FieldIdParam = z.infer<typeof fieldIdParamSchema>;

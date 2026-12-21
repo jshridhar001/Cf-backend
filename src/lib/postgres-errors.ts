@@ -29,6 +29,10 @@ export function isForeignKeyViolation(error: unknown): boolean {
   return readPostgresError(error)?.code === "23503";
 }
 
+export function isUndefinedTable(error: unknown): boolean {
+  return readPostgresError(error)?.code === "42P01";
+}
+
 export function postgresConstraint(error: unknown): string | undefined {
   return readPostgresError(error)?.constraint;
 }

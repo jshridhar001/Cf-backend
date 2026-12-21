@@ -1,6 +1,6 @@
 type PlantingBasedActivity = "ROUGING" | "STRIP_TEST_PRE_DEHAULMING" | "DEHAULMING";
 
-const DEFAULTS = {
+export const TASK_SCHEDULE_DEFAULTS = {
   ROUGING_OCT: 30,
   ROUGING_NOV_1_10: 35,
   ROUGING_NOV_11_18: 40,
@@ -15,6 +15,34 @@ const DEFAULTS = {
   HARVEST_FEB: 27,
 } as const;
 
+export type TaskScheduleKey = keyof typeof TASK_SCHEDULE_DEFAULTS;
+
+export const TASK_SCHEDULE_KEYS = Object.keys(TASK_SCHEDULE_DEFAULTS) as TaskScheduleKey[];
+
+export const TASK_SCHEDULE_LABELS: Record<TaskScheduleKey, string> = {
+  ROUGING_OCT: "Roguing: planted in October",
+  ROUGING_NOV_1_10: "Roguing: planted 1–10 Nov",
+  ROUGING_NOV_11_18: "Roguing: planted 11–18 Nov",
+  ROUGING_NOV_19_PLUS: "Roguing: planted 19 Nov onwards",
+  STRIP_PRE_BEFORE_NOV_19: "Strip test before dehaulming: planted before 19 Nov",
+  STRIP_PRE_FROM_NOV_19: "Strip test before dehaulming: planted 19 Nov onwards",
+  DEHAULMING_BEFORE_NOV_19: "Dehaulming: planted before 19 Nov",
+  DEHAULMING_FROM_NOV_19: "Dehaulming: planted 19 Nov onwards",
+  STRIP_TEST_POST: "Strip test after dehaulming (days after dehaulming)",
+  HARVEST_DEC_1_JAN_15: "Harvest advisory: dehaulmed 1 Dec – 15 Jan",
+  HARVEST_JAN_16_31: "Harvest advisory: dehaulmed 16–31 Jan",
+  HARVEST_FEB: "Harvest advisory: dehaulmed February onwards",
+};
+
+const DEFAULTS = TASK_SCHEDULE_DEFAULTS;
+
+let overrides: Partial<Record<TaskScheduleKey, number>> = {};
+
+/** Values saved in the Task Schedule master. They win over env vars and defaults. */
+export function setTaskScheduleOverrides(values: Partial<Record<TaskScheduleKey, number>>) {
+  overrides = { ...values };
+}
+
 const ENV = {
   ROUGING_OCT: "ROUGING_OFFSET_OCT_DAYS",
   ROUGING_NOV_1_10: "ROUGING_OFFSET_NOV_1_10_DAYS",
@@ -28,7 +56,7 @@ const ENV = {
   HARVEST_DEC_1_JAN_15: "HARVEST_CURING_DEC_1_JAN_15_DAYS",
   HARVEST_JAN_16_31: "HARVEST_CURING_JAN_16_31_DAYS",
   HARVEST_FEB: "HARVEST_CURING_FEB_DAYS",
-} as const;
+} as const satisfies Record<TaskScheduleKey, string>;
 
 function readPositiveInteger(name: string, fallback: number) {
   const raw = process.env[name]?.trim();
@@ -42,6 +70,15 @@ function readPositiveInteger(name: string, fallback: number) {
   }
 
   return parsed;
+}
+
+/** Saved value first, then the env var, then the built-in default. */
+export function resolveTaskScheduleDays(key: TaskScheduleKey) {
+  const saved = overrides[key];
+  if (saved !== undefined && Number.isInteger(saved) && saved > 0) {
+    return saved;
+  }
+  return readPositiveInteger(ENV[key], DEFAULTS[key]);
 }
 
 function parseIsoDate(isoDate: string) {
@@ -70,19 +107,19 @@ function roguingOffsetForPlanting(plantationStartDate: string) {
   const { month, day } = parseIsoDate(plantationStartDate);
 
   if (month === 10) {
-    return readPositiveInteger(ENV.ROUGING_OCT, DEFAULTS.ROUGING_OCT);
+    return resolveTaskScheduleDays("ROUGING_OCT");
   }
 
   if (month === 11 && day >= 1 && day <= 10) {
-    return readPositiveInteger(ENV.ROUGING_NOV_1_10, DEFAULTS.ROUGING_NOV_1_10);
+    return resolveTaskScheduleDays("ROUGING_NOV_1_10");
   }
 
   if (month === 11 && day >= 11 && day <= 18) {
-    return readPositiveInteger(ENV.ROUGING_NOV_11_18, DEFAULTS.ROUGING_NOV_11_18);
+    return resolveTaskScheduleDays("ROUGING_NOV_11_18");
   }
 
   // Nov 19 onwards (including December+ plantings)
-  return readPositiveInteger(ENV.ROUGING_NOV_19_PLUS, DEFAULTS.ROUGING_NOV_19_PLUS);
+  return resolveTaskScheduleDays("ROUGING_NOV_19_PLUS");
 }
 
 function stripOrDehaulmingOffset(
@@ -93,13 +130,13 @@ function stripOrDehaulmingOffset(
 
   if (activity === "STRIP_PRE") {
     return beforeNov19
-      ? readPositiveInteger(ENV.STRIP_PRE_BEFORE_NOV_19, DEFAULTS.STRIP_PRE_BEFORE_NOV_19)
-      : readPositiveInteger(ENV.STRIP_PRE_FROM_NOV_19, DEFAULTS.STRIP_PRE_FROM_NOV_19);
+      ? resolveTaskScheduleDays("STRIP_PRE_BEFORE_NOV_19")
+      : resolveTaskScheduleDays("STRIP_PRE_FROM_NOV_19");
   }
 
   return beforeNov19
-    ? readPositiveInteger(ENV.DEHAULMING_BEFORE_NOV_19, DEFAULTS.DEHAULMING_BEFORE_NOV_19)
-    : readPositiveInteger(ENV.DEHAULMING_FROM_NOV_19, DEFAULTS.DEHAULMING_FROM_NOV_19);
+    ? resolveTaskScheduleDays("DEHAULMING_BEFORE_NOV_19")
+    : resolveTaskScheduleDays("DEHAULMING_FROM_NOV_19");
 }
 
 export function getPlantingBasedOffset(
@@ -126,23 +163,23 @@ export function getHarvestCuringOffset(dehaulmingEndDate: string) {
 
   // Dec 1 (1201) through Dec 31, or Jan 1 (101) through Jan 15 (115)
   if (ordinal >= 1201 || ordinal <= 115) {
-    return readPositiveInteger(ENV.HARVEST_DEC_1_JAN_15, DEFAULTS.HARVEST_DEC_1_JAN_15);
+    return resolveTaskScheduleDays("HARVEST_DEC_1_JAN_15");
   }
 
   // Jan 16–31
   if (ordinal >= 116 && ordinal <= 131) {
-    return readPositiveInteger(ENV.HARVEST_JAN_16_31, DEFAULTS.HARVEST_JAN_16_31);
+    return resolveTaskScheduleDays("HARVEST_JAN_16_31");
   }
 
   // February and later (including after 10 Feb)
-  return readPositiveInteger(ENV.HARVEST_FEB, DEFAULTS.HARVEST_FEB);
+  return resolveTaskScheduleDays("HARVEST_FEB");
 }
 
 /**
  * Post-strip lead days from dehaulming end, clamped so due is at least 1 day before harvest.
  */
 export function getPostStripOffset(dehaulmingEndDate: string, harvestDueDate: string) {
-  const requested = readPositiveInteger(ENV.STRIP_TEST_POST, DEFAULTS.STRIP_TEST_POST);
+  const requested = resolveTaskScheduleDays("STRIP_TEST_POST");
   const candidateDue = addCalendarDays(dehaulmingEndDate, requested);
 
   if (candidateDue < harvestDueDate) {

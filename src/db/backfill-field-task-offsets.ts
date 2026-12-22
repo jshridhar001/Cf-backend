@@ -7,6 +7,7 @@ import { fieldPlantations } from "@/db/schema/plantation.js";
 import {
   getPlantingBasedOffset,
   postDehaulmingWindows,
+  roguingWindow,
   shiftActivityWindow,
 } from "@/features/field-operations/field-task/task-offsets.js";
 
@@ -29,6 +30,9 @@ function plantingWindow(
   plantationStartDate: string,
   plantationEndDate: string | null,
 ) {
+  if (activity === "ROUGING") {
+    return roguingWindow(plantationStartDate, plantationEndDate);
+  }
   return shiftActivityWindow(
     plantationStartDate,
     plantationEndDate,

@@ -212,6 +212,16 @@ export function shiftActivityWindow(
   return { startDate, endDate, dueDate: endDate };
 }
 
+/** Roguing is due a fixed number of days after the first planting date, not the last. */
+export function roguingWindow(plantationStartDate: string, plantationEndDate: string | null) {
+  const window = shiftActivityWindow(
+    plantationStartDate,
+    plantationEndDate,
+    getPlantingBasedOffset("ROUGING", plantationStartDate),
+  );
+  return { ...window, dueDate: window.startDate };
+}
+
 export function addCalendarDays(isoDate: string, days: number) {
   const [year, month, day] = isoDate.split("-").map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));

@@ -18,6 +18,7 @@ import {
   calendarDaysBetween,
   getPlantingBasedOffset,
   postDehaulmingWindows,
+  roguingWindow,
   shiftActivityWindow,
 } from "@/features/field-operations/field-task/task-offsets.js";
 import { refreshTaskScheduleOverrides } from "@/features/field-operations/field-task/task-schedule-settings.js";
@@ -127,6 +128,9 @@ function plantingWindow(
   plantationStartDate: string,
   plantationEndDate: string | null,
 ) {
+  if (activity === "ROUGING") {
+    return roguingWindow(plantationStartDate, plantationEndDate);
+  }
   return shiftActivityWindow(
     plantationStartDate,
     plantationEndDate,

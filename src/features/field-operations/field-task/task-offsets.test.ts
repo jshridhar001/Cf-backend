@@ -6,9 +6,23 @@ import {
   getPlantingBasedOffset,
   getPostStripOffset,
   postDehaulmingWindows,
+  roguingWindow,
   setTaskScheduleOverrides,
   shiftActivityWindow,
 } from "@/features/field-operations/field-task/task-offsets.js";
+
+describe("roguingWindow", () => {
+  it("is due offset days after the first planting date", () => {
+    assert.deepEqual(roguingWindow("2026-11-06", "2026-11-07"), {
+      startDate: "2026-12-11",
+      endDate: "2026-12-12",
+      dueDate: "2026-12-11",
+    });
+    assert.equal(roguingWindow("2026-10-20", "2026-10-25").dueDate, "2026-11-19");
+    assert.equal(roguingWindow("2026-11-20", "2026-11-24").dueDate, "2026-12-30");
+    assert.equal(roguingWindow("2026-12-01", null).dueDate, "2027-01-10");
+  });
+});
 
 describe("shiftActivityWindow", () => {
   it("shifts the whole plantation window by an independent offset", () => {

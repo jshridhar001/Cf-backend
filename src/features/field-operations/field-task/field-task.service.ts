@@ -5,8 +5,10 @@ import type { PostgresJsQueryResultHKT } from "drizzle-orm/postgres-js";
 import { db } from "@/db/index.js";
 import { fieldDehaulmings } from "@/db/schema/dehaulming.js";
 import { fieldTasks } from "@/db/schema/field-task.js";
+import { farmerFields } from "@/db/schema/fields.js";
 import type * as schema from "@/db/schema/index.js";
 import { fieldPlantations } from "@/db/schema/plantation.js";
+import { fieldStripTests } from "@/db/schema/strip-test.js";
 import { getDailyReport } from "@/features/field-operations/field-task/daily-report.service.js";
 import type {
   DailyReportQuery,
@@ -16,10 +18,9 @@ import type {
 import {
   addCalendarDays,
   calendarDaysBetween,
-  getPlantingBasedOffset,
-  postDehaulmingWindows,
-  roguingWindow,
-  shiftActivityWindow,
+  curingSchedule,
+  isSameCrop,
+  plantingWindow,
 } from "@/features/field-operations/field-task/task-offsets.js";
 import { refreshTaskScheduleOverrides } from "@/features/field-operations/field-task/task-schedule-settings.js";
 
@@ -34,9 +35,8 @@ const OPEN_TASK_STATUSES = ["PENDING", "IN_PROGRESS"] as const;
 const PLANTING_BASED_STEPS = [
   { activityType: "ROUGING", name: "Rouging" },
   { activityType: "STRIP_TEST_PRE_DEHAULMING", name: "Strip test pre-dehaulming" },
-  { activityType: "DEHAULMING", name: "Dehaulming" },
 ] as const satisfies ReadonlyArray<{
-  activityType: "ROUGING" | "STRIP_TEST_PRE_DEHAULMING" | "DEHAULMING";
+  activityType: "ROUGING" | "STRIP_TEST_PRE_DEHAULMING";
   name: string;
 }>;
 
@@ -104,7 +104,6 @@ type CompleteFieldTaskInput = {
   fieldId: string;
 } & (
   | { activityType: "ROUGING"; completedRougingId: string }
-  | { activityType: "DEHAULMING"; completedDehaulmingId: string }
   | {
       activityType: "STRIP_TEST_PRE_DEHAULMING" | "STRIP_TEST_POST_DEHAULMING";
       completedStripTestId: string;
@@ -116,40 +115,16 @@ function completionColumns(input: CompleteFieldTaskInput) {
     return { completedRougingId: input.completedRougingId };
   }
 
-  if (input.activityType === "DEHAULMING") {
-    return { completedDehaulmingId: input.completedDehaulmingId };
-  }
-
   return { completedStripTestId: input.completedStripTestId };
 }
 
-function plantingWindow(
-  activity: (typeof PLANTING_BASED_STEPS)[number]["activityType"],
-  plantationStartDate: string,
-  plantationEndDate: string | null,
-) {
-  if (activity === "ROUGING") {
-    return roguingWindow(plantationStartDate, plantationEndDate);
-  }
-  return shiftActivityWindow(
-    plantationStartDate,
-    plantationEndDate,
-    getPlantingBasedOffset(activity, plantationStartDate),
-  );
-}
-
-function windowForPostStep(
-  activity: (typeof POST_DEHAULMING_STEPS)[number]["activityType"],
-  dehaulmingEndDate: string,
-) {
-  const { postStrip, harvest } = postDehaulmingWindows(dehaulmingEndDate);
-  return activity === "STRIP_TEST_POST_DEHAULMING" ? postStrip : harvest;
-}
-
+/**
+ * Creates the planting-based tasks. Dehaulming and later tasks are only created once an
+ * officer records the actual dehaulming (see `syncDehaulmingTasks`).
+ */
 export async function scheduleFieldTasks(tx: DbExecutor, input: ScheduleFieldTasksInput) {
   await refreshTaskScheduleOverrides();
   let previousTaskId: string | null = null;
-  let plannedDehaulmingDue: string | null = null;
 
   for (const step of PLANTING_BASED_STEPS) {
     const window = plantingWindow(
@@ -157,10 +132,6 @@ export async function scheduleFieldTasks(tx: DbExecutor, input: ScheduleFieldTas
       input.plantationStartDate,
       input.plantationEndDate,
     );
-    if (step.activityType === "DEHAULMING") {
-      plannedDehaulmingDue = window.dueDate;
-    }
-
     const dependencies = previousTaskId ? [previousTaskId] : null;
 
     const inserted: { id: string }[] = await tx
@@ -189,39 +160,8 @@ export async function scheduleFieldTasks(tx: DbExecutor, input: ScheduleFieldTas
     previousTaskId = createdId;
   }
 
-  if (!plannedDehaulmingDue) {
-    throw new Error("Planned dehaulming due date was not computed.");
-  }
-
-  for (const step of POST_DEHAULMING_STEPS) {
-    const window = windowForPostStep(step.activityType, plannedDehaulmingDue);
-    const dependencies = previousTaskId ? [previousTaskId] : null;
-
-    const inserted: { id: string }[] = await tx
-      .insert(fieldTasks)
-      .values({
-        fieldId: input.fieldId,
-        plantationId: input.plantationId,
-        assignedOfficerId: input.assignedOfficerId,
-        activityType: step.activityType,
-        status: "PENDING",
-        dueDate: window.dueDate,
-        name: step.name,
-        type: "TASK",
-        startDate: window.startDate,
-        endDate: window.endDate,
-        progress: 0,
-        dependencies,
-      })
-      .returning({ id: fieldTasks.id });
-
-    const createdId = inserted[0]?.id;
-    if (!createdId) {
-      throw new Error("Field task was not created.");
-    }
-
-    previousTaskId = createdId;
-  }
+  // Planting may be entered after dehaulming was already recorded.
+  await syncDehaulmingTasks(tx, input.fieldId);
 }
 
 export async function rescheduleFieldTasks(tx: DbExecutor, input: RescheduleFieldTasksInput) {
@@ -250,85 +190,170 @@ export async function rescheduleFieldTasks(tx: DbExecutor, input: RescheduleFiel
         ),
       );
   }
+}
 
-  const [completedDehaulming] = await tx
-    .select({ id: fieldTasks.id })
-    .from(fieldTasks)
-    .where(
-      and(
-        eq(fieldTasks.plantationId, input.plantationId),
-        eq(fieldTasks.activityType, "DEHAULMING"),
-        eq(fieldTasks.status, "DONE"),
-      ),
-    )
-    .limit(1);
+/**
+ * Brings the dehaulming, post-dehaulming strip test and harvest tasks in line with the
+ * dehaulming recorded on a field. Without a recorded dehaulming these tasks do not exist.
+ * Completed post-dehaulming tasks are never changed.
+ */
+export async function syncDehaulmingTasks(tx: DbExecutor, fieldId: string) {
+  await refreshTaskScheduleOverrides();
 
-  if (completedDehaulming) {
+  // Lock the field so concurrent saves cannot create the same tasks twice.
+  const [field] = await tx
+    .select({ assignedOfficerId: farmerFields.assignedOfficerId })
+    .from(farmerFields)
+    .where(eq(farmerFields.id, fieldId))
+    .limit(1)
+    .for("update");
+  if (!field) {
     return;
   }
 
-  const dehaulmingDue = plantingWindow(
-    "DEHAULMING",
-    input.plantationStartDate,
-    input.plantationEndDate,
-  ).dueDate;
+  const plantations = await tx
+    .select({ id: fieldPlantations.id, startDate: fieldPlantations.startDate })
+    .from(fieldPlantations)
+    .where(eq(fieldPlantations.fieldId, fieldId));
+  const dehaulmings = await tx
+    .select({
+      id: fieldDehaulmings.id,
+      startDate: fieldDehaulmings.startDate,
+      endDate: fieldDehaulmings.endDate,
+    })
+    .from(fieldDehaulmings)
+    .where(eq(fieldDehaulmings.fieldId, fieldId))
+    .orderBy(asc(fieldDehaulmings.endDate), asc(fieldDehaulmings.createdAt));
+  const postStripTests = await tx
+    .select({ id: fieldStripTests.id, startDate: fieldStripTests.startDate })
+    .from(fieldStripTests)
+    .where(and(eq(fieldStripTests.fieldId, fieldId), eq(fieldStripTests.type, "POST_DEHAULMING")))
+    .orderBy(asc(fieldStripTests.startDate), asc(fieldStripTests.createdAt));
 
-  for (const step of POST_DEHAULMING_STEPS) {
-    const window = windowForPostStep(step.activityType, dehaulmingDue);
+  for (const plantation of plantations) {
+    const dehaulming = dehaulmings
+      .filter((row) => isSameCrop(plantation.startDate, row.startDate))
+      .at(-1);
 
-    await tx
-      .update(fieldTasks)
-      .set({
-        startDate: window.startDate,
-        endDate: window.endDate,
-        dueDate: window.dueDate,
-      })
-      .where(
+    if (!dehaulming) {
+      await tx
+        .delete(fieldTasks)
+        .where(
+          and(
+            eq(fieldTasks.plantationId, plantation.id),
+            eq(fieldTasks.activityType, "DEHAULMING"),
+          ),
+        );
+      await tx.delete(fieldTasks).where(
         and(
-          eq(fieldTasks.plantationId, input.plantationId),
-          eq(fieldTasks.activityType, step.activityType),
-          ...statusFilter,
+          eq(fieldTasks.plantationId, plantation.id),
+          inArray(
+            fieldTasks.activityType,
+            POST_DEHAULMING_STEPS.map((step) => step.activityType),
+          ),
+          inArray(fieldTasks.status, [...OPEN_TASK_STATUSES]),
         ),
       );
-  }
-}
-
-type ReschedulePostDehaulmingInput = {
-  fieldId: string;
-  dehaulmingEndDate: string;
-  plantationId?: string;
-};
-
-export async function reschedulePostDehaulmingFieldTasks(
-  tx: DbExecutor,
-  input: ReschedulePostDehaulmingInput,
-) {
-  await refreshTaskScheduleOverrides();
-  for (const step of POST_DEHAULMING_STEPS) {
-    const window = windowForPostStep(step.activityType, input.dehaulmingEndDate);
-    const filters = [
-      eq(fieldTasks.fieldId, input.fieldId),
-      eq(fieldTasks.activityType, step.activityType),
-      inArray(fieldTasks.status, [...OPEN_TASK_STATUSES]),
-    ];
-    if (input.plantationId) {
-      filters.push(eq(fieldTasks.plantationId, input.plantationId));
+      continue;
     }
 
-    await tx
-      .update(fieldTasks)
-      .set({
-        startDate: window.startDate,
-        endDate: window.endDate,
-        dueDate: window.dueDate,
+    const existing = await tx
+      .select({
+        id: fieldTasks.id,
+        activityType: fieldTasks.activityType,
+        status: fieldTasks.status,
+        completedAt: fieldTasks.completedAt,
       })
-      .where(and(...filters));
+      .from(fieldTasks)
+      .where(eq(fieldTasks.plantationId, plantation.id));
+    const byActivity = new Map(existing.map((task) => [task.activityType, task]));
+
+    const dehaulmingTask = byActivity.get("DEHAULMING");
+    const dehaulmingValues = {
+      status: "DONE" as const,
+      progress: 100,
+      startDate: dehaulming.startDate,
+      endDate: dehaulming.endDate,
+      dueDate: dehaulming.endDate,
+      completedDehaulmingId: dehaulming.id,
+      completedAt: dehaulmingTask?.completedAt ?? new Date(),
+    };
+    let previousTaskId = dehaulmingTask?.id;
+    if (dehaulmingTask) {
+      await tx.update(fieldTasks).set(dehaulmingValues).where(eq(fieldTasks.id, dehaulmingTask.id));
+    } else {
+      const preStripTaskId = byActivity.get("STRIP_TEST_PRE_DEHAULMING")?.id;
+      const [created] = await tx
+        .insert(fieldTasks)
+        .values({
+          ...dehaulmingValues,
+          fieldId,
+          plantationId: plantation.id,
+          assignedOfficerId: field.assignedOfficerId,
+          activityType: "DEHAULMING",
+          name: "Dehaulming",
+          type: "TASK",
+          dependencies: preStripTaskId ? [preStripTaskId] : null,
+        })
+        .returning({ id: fieldTasks.id });
+      previousTaskId = created.id;
+    }
+
+    const { earliestHarvestDate } = curingSchedule(dehaulming.endDate);
+    const postStripTest = postStripTests.find(
+      (row) =>
+        row.startDate >= dehaulming.endDate && isSameCrop(plantation.startDate, row.startDate),
+    );
+
+    for (const step of POST_DEHAULMING_STEPS) {
+      const task = byActivity.get(step.activityType);
+      const isOpen = !task || task.status === "PENDING" || task.status === "IN_PROGRESS";
+      if (!isOpen) {
+        previousTaskId = task.id;
+        continue;
+      }
+
+      const values = {
+        startDate: earliestHarvestDate,
+        endDate: earliestHarvestDate,
+        dueDate: earliestHarvestDate,
+        // The strip test may have been entered before the dehaulming was.
+        ...(step.activityType === "STRIP_TEST_POST_DEHAULMING" && postStripTest
+          ? {
+              status: "DONE" as const,
+              progress: 100,
+              completedAt: new Date(),
+              completedStripTestId: postStripTest.id,
+            }
+          : {}),
+      };
+      if (task) {
+        await tx.update(fieldTasks).set(values).where(eq(fieldTasks.id, task.id));
+        previousTaskId = task.id;
+        continue;
+      }
+
+      const [created] = await tx
+        .insert(fieldTasks)
+        .values({
+          ...values,
+          fieldId,
+          plantationId: plantation.id,
+          assignedOfficerId: field.assignedOfficerId,
+          activityType: step.activityType,
+          name: step.name,
+          type: "TASK",
+          dependencies: previousTaskId ? [previousTaskId] : null,
+        })
+        .returning({ id: fieldTasks.id });
+      previousTaskId = created.id;
+    }
   }
 }
 
 /**
- * Recomputes open task dates from the current offsets. Post-dehaulming steps use the
- * actual dehaulming end date once dehaulming is done.
+ * Recomputes open task dates from the current offsets. Tasks after dehaulming only
+ * follow a recorded dehaulming, never a planned one.
  */
 export async function applyTaskScheduleToOpenTasks() {
   const plantations = await db
@@ -342,15 +367,6 @@ export async function applyTaskScheduleToOpenTasks() {
     .innerJoin(fieldPlantations, eq(fieldPlantations.id, fieldTasks.plantationId))
     .where(inArray(fieldTasks.status, [...OPEN_TASK_STATUSES]));
 
-  const dehaulmed = await db
-    .select({ plantationId: fieldTasks.plantationId, endDate: fieldDehaulmings.endDate })
-    .from(fieldTasks)
-    .innerJoin(fieldDehaulmings, eq(fieldDehaulmings.id, fieldTasks.completedDehaulmingId))
-    .where(and(eq(fieldTasks.activityType, "DEHAULMING"), eq(fieldTasks.status, "DONE")));
-  const dehaulmingEndByPlantation = new Map(
-    dehaulmed.map((row) => [row.plantationId, row.endDate]),
-  );
-
   await db.transaction(async (tx) => {
     for (const plantation of plantations) {
       await rescheduleFieldTasks(tx, {
@@ -359,14 +375,16 @@ export async function applyTaskScheduleToOpenTasks() {
         plantationEndDate: plantation.endDate,
         onlyOpen: true,
       });
+    }
 
-      const dehaulmingEndDate = dehaulmingEndByPlantation.get(plantation.plantationId);
-      if (dehaulmingEndDate) {
-        await reschedulePostDehaulmingFieldTasks(tx, {
-          fieldId: plantation.fieldId,
-          plantationId: plantation.plantationId,
-          dehaulmingEndDate,
-        });
+    // Fields without a recorded dehaulming have no later tasks to move.
+    const openFieldIds = new Set(plantations.map((plantation) => plantation.fieldId));
+    const dehaulmedFields = await tx
+      .selectDistinct({ fieldId: fieldDehaulmings.fieldId })
+      .from(fieldDehaulmings);
+    for (const { fieldId } of dehaulmedFields) {
+      if (openFieldIds.has(fieldId)) {
+        await syncDehaulmingTasks(tx, fieldId);
       }
     }
   });

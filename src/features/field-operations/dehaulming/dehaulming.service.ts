@@ -1,7 +1,8 @@
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db/index.js";
 import { fieldDehaulmings } from "@/db/schema/dehaulming.js";
 import { farmerFields } from "@/db/schema/fields.js";
+import { fieldStripTests } from "@/db/schema/strip-test.js";
 import {
   type ActivityListScope,
   resolveScopedFieldIds,
@@ -11,12 +12,14 @@ import type {
   UpdateDehaulmingBody,
 } from "@/features/field-operations/dehaulming/dehaulming.schema.js";
 import { createdByWith, fieldEntryWith } from "@/features/field-operations/field-entry.js";
-import {
-  completeOpenFieldTask,
-  reschedulePostDehaulmingFieldTasks,
-} from "@/features/field-operations/field-task/field-task.service.js";
+import { syncDehaulmingTasks } from "@/features/field-operations/field-task/field-task.service.js";
+import { curingSchedule, isSameCrop } from "@/features/field-operations/field-task/task-offsets.js";
+import { refreshTaskScheduleOverrides } from "@/features/field-operations/field-task/task-schedule-settings.js";
 
 const INVALID_FIELD = "Invalid field.";
+const STRIP_TEST_REQUIRED = "Record the pre-dehaulming strip test before entering dehaulming.";
+const BEFORE_STRIP_TEST = "Dehaulming cannot start before the pre-dehaulming strip test.";
+const FIELD_CHANGE = "A dehaulming cannot be moved to another field.";
 
 export class DehaulmingWriteError extends Error {
   constructor(message: string) {
@@ -57,6 +60,25 @@ async function assertDehaulmingRules(input: {
   if (!field) {
     throw new DehaulmingWriteError(INVALID_FIELD);
   }
+
+  const stripTests = await db
+    .select({ startDate: fieldStripTests.startDate })
+    .from(fieldStripTests)
+    .where(
+      and(eq(fieldStripTests.fieldId, input.fieldId), eq(fieldStripTests.type, "PRE_DEHAULMING")),
+    );
+  if (stripTests.some((strip) => isSameCrop(strip.startDate, input.startDate))) {
+    return;
+  }
+  throw new DehaulmingWriteError(
+    stripTests.some((strip) => strip.startDate > input.startDate)
+      ? BEFORE_STRIP_TEST
+      : STRIP_TEST_REQUIRED,
+  );
+}
+
+function withCuring<T extends { endDate: string }>(dehaulming: T) {
+  return { ...dehaulming, ...curingSchedule(dehaulming.endDate) };
 }
 
 export const dehaulmingsService = {
@@ -64,20 +86,24 @@ export const dehaulmingsService = {
     const fieldIds = await resolveScopedFieldIds(options);
     if (fieldIds === null) return [];
 
-    return await db.query.fieldDehaulmings.findMany({
+    await refreshTaskScheduleOverrides();
+    const rows = await db.query.fieldDehaulmings.findMany({
       where: fieldIds ? inArray(fieldDehaulmings.fieldId, fieldIds) : undefined,
       orderBy: [asc(fieldDehaulmings.startDate), asc(fieldDehaulmings.createdAt)],
       columns: dehaulmingColumns,
       with: dehaulmingWith,
     });
+    return rows.map(withCuring);
   },
 
   async getDehaulmingById(id: string) {
-    return await db.query.fieldDehaulmings.findFirst({
+    await refreshTaskScheduleOverrides();
+    const row = await db.query.fieldDehaulmings.findFirst({
       where: eq(fieldDehaulmings.id, id),
       columns: dehaulmingColumns,
       with: dehaulmingWith,
     });
+    return row ? withCuring(row) : undefined;
   },
 
   async createDehaulming(data: CreateDehaulmingBody, createdById: string) {
@@ -100,17 +126,7 @@ export const dehaulmingsService = {
         })
         .returning({ id: fieldDehaulmings.id });
 
-      await completeOpenFieldTask(tx, {
-        fieldId: data.fieldId,
-        activityType: "DEHAULMING",
-        completedDehaulmingId: created.id,
-      });
-
-      await reschedulePostDehaulmingFieldTasks(tx, {
-        fieldId: data.fieldId,
-        dehaulmingEndDate: data.endDate,
-      });
-
+      await syncDehaulmingTasks(tx, data.fieldId);
       return created.id;
     });
 
@@ -126,19 +142,18 @@ export const dehaulmingsService = {
       return undefined;
     }
 
-    const fieldId = data.fieldId ?? existing.fieldId;
+    if (data.fieldId !== undefined && data.fieldId !== existing.fieldId) {
+      throw new DehaulmingWriteError(FIELD_CHANGE);
+    }
+
+    const { fieldId } = existing;
     const startDate = data.startDate ?? existing.startDate;
     const endDate = data.endDate ?? existing.endDate;
-    const datesChanged =
-      startDate !== existing.startDate ||
-      endDate !== existing.endDate ||
-      fieldId !== existing.fieldId;
+    const datesChanged = startDate !== existing.startDate || endDate !== existing.endDate;
 
-    await assertDehaulmingRules({
-      fieldId,
-      startDate,
-      endDate,
-    });
+    if (datesChanged) {
+      await assertDehaulmingRules({ fieldId, startDate, endDate });
+    }
 
     const updatedId = await db.transaction(async (tx) => {
       const [updated] = await tx
@@ -152,10 +167,7 @@ export const dehaulmingsService = {
       }
 
       if (datesChanged) {
-        await reschedulePostDehaulmingFieldTasks(tx, {
-          fieldId,
-          dehaulmingEndDate: endDate,
-        });
+        await syncDehaulmingTasks(tx, fieldId);
       }
 
       return updated.id;
@@ -169,10 +181,17 @@ export const dehaulmingsService = {
   },
 
   async deleteDehaulming(id: string) {
-    const [deleted] = await db
-      .delete(fieldDehaulmings)
-      .where(eq(fieldDehaulmings.id, id))
-      .returning({ id: fieldDehaulmings.id });
-    return deleted;
+    return await db.transaction(async (tx) => {
+      const [deleted] = await tx
+        .delete(fieldDehaulmings)
+        .where(eq(fieldDehaulmings.id, id))
+        .returning({ id: fieldDehaulmings.id, fieldId: fieldDehaulmings.fieldId });
+      if (!deleted) {
+        return undefined;
+      }
+
+      await syncDehaulmingTasks(tx, deleted.fieldId);
+      return { id: deleted.id };
+    });
   },
 };

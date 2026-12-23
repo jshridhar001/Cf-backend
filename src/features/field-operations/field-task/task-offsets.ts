@@ -1,4 +1,4 @@
-type PlantingBasedActivity = "ROUGING" | "STRIP_TEST_PRE_DEHAULMING" | "DEHAULMING";
+export type PlantingBasedActivity = "ROUGING" | "STRIP_TEST_PRE_DEHAULMING";
 
 export const TASK_SCHEDULE_DEFAULTS = {
   ROUGING_OCT: 30,
@@ -7,9 +7,6 @@ export const TASK_SCHEDULE_DEFAULTS = {
   ROUGING_NOV_19_PLUS: 40,
   STRIP_PRE_BEFORE_NOV_19: 55,
   STRIP_PRE_FROM_NOV_19: 60,
-  DEHAULMING_BEFORE_NOV_19: 55,
-  DEHAULMING_FROM_NOV_19: 60,
-  STRIP_TEST_POST: 14,
   HARVEST_DEC_1_JAN_15: 42,
   HARVEST_JAN_16_31: 35,
   HARVEST_FEB: 27,
@@ -26,12 +23,9 @@ export const TASK_SCHEDULE_LABELS: Record<TaskScheduleKey, string> = {
   ROUGING_NOV_19_PLUS: "Roguing: planted 19 Nov onwards",
   STRIP_PRE_BEFORE_NOV_19: "Strip test before dehaulming: planted before 19 Nov",
   STRIP_PRE_FROM_NOV_19: "Strip test before dehaulming: planted 19 Nov onwards",
-  DEHAULMING_BEFORE_NOV_19: "Dehaulming: planted before 19 Nov",
-  DEHAULMING_FROM_NOV_19: "Dehaulming: planted 19 Nov onwards",
-  STRIP_TEST_POST: "Strip test after dehaulming (days after dehaulming)",
-  HARVEST_DEC_1_JAN_15: "Harvest advisory: dehaulmed 1 Dec – 15 Jan",
-  HARVEST_JAN_16_31: "Harvest advisory: dehaulmed 16–31 Jan",
-  HARVEST_FEB: "Harvest advisory: dehaulmed February onwards",
+  HARVEST_DEC_1_JAN_15: "Strip test after dehaulming (curing): dehaulmed 1 Dec – 15 Jan",
+  HARVEST_JAN_16_31: "Strip test after dehaulming (curing): dehaulmed 16–31 Jan",
+  HARVEST_FEB: "Strip test after dehaulming (curing): dehaulmed February onwards",
 };
 
 const DEFAULTS = TASK_SCHEDULE_DEFAULTS;
@@ -50,9 +44,6 @@ const ENV = {
   ROUGING_NOV_19_PLUS: "ROUGING_OFFSET_NOV_19_PLUS_DAYS",
   STRIP_PRE_BEFORE_NOV_19: "STRIP_PRE_OFFSET_BEFORE_NOV_19_DAYS",
   STRIP_PRE_FROM_NOV_19: "STRIP_PRE_OFFSET_FROM_NOV_19_DAYS",
-  DEHAULMING_BEFORE_NOV_19: "DEHAULMING_OFFSET_BEFORE_NOV_19_DAYS",
-  DEHAULMING_FROM_NOV_19: "DEHAULMING_OFFSET_FROM_NOV_19_DAYS",
-  STRIP_TEST_POST: "STRIP_TEST_POST_OFFSET_DAYS",
   HARVEST_DEC_1_JAN_15: "HARVEST_CURING_DEC_1_JAN_15_DAYS",
   HARVEST_JAN_16_31: "HARVEST_CURING_JAN_16_31_DAYS",
   HARVEST_FEB: "HARVEST_CURING_FEB_DAYS",
@@ -122,23 +113,6 @@ function roguingOffsetForPlanting(plantationStartDate: string) {
   return resolveTaskScheduleDays("ROUGING_NOV_19_PLUS");
 }
 
-function stripOrDehaulmingOffset(
-  plantationStartDate: string,
-  activity: "STRIP_PRE" | "DEHAULMING",
-) {
-  const beforeNov19 = isBeforeNov19(plantationStartDate);
-
-  if (activity === "STRIP_PRE") {
-    return beforeNov19
-      ? resolveTaskScheduleDays("STRIP_PRE_BEFORE_NOV_19")
-      : resolveTaskScheduleDays("STRIP_PRE_FROM_NOV_19");
-  }
-
-  return beforeNov19
-    ? resolveTaskScheduleDays("DEHAULMING_BEFORE_NOV_19")
-    : resolveTaskScheduleDays("DEHAULMING_FROM_NOV_19");
-}
-
 export function getPlantingBasedOffset(
   activity: PlantingBasedActivity,
   plantationStartDate: string,
@@ -147,49 +121,30 @@ export function getPlantingBasedOffset(
     return roguingOffsetForPlanting(plantationStartDate);
   }
 
-  if (activity === "STRIP_TEST_PRE_DEHAULMING") {
-    return stripOrDehaulmingOffset(plantationStartDate, "STRIP_PRE");
-  }
-
-  return stripOrDehaulmingOffset(plantationStartDate, "DEHAULMING");
+  return isBeforeNov19(plantationStartDate)
+    ? resolveTaskScheduleDays("STRIP_PRE_BEFORE_NOV_19")
+    : resolveTaskScheduleDays("STRIP_PRE_FROM_NOV_19");
 }
 
 /**
- * Harvest curing days after actual (or planned) dehaulming end.
- * Windows: Dec 1–Jan 15 → 42; Jan 16–31 → 35; Feb+ → 27.
+ * Curing days after the actual dehaulming end date.
+ * Windows: up to Jan 15 → 42; Jan 16–31 → 35; Feb onwards → 27.
  */
 export function getHarvestCuringOffset(dehaulmingEndDate: string) {
   const ordinal = monthDayOrdinal(dehaulmingEndDate);
 
-  // Dec 1 (1201) through Dec 31, or Jan 1 (101) through Jan 15 (115)
-  if (ordinal >= 1201 || ordinal <= 115) {
+  // Oct 1 (1001) through Jan 15 (115). Dehaulming before December is unusually
+  // early, so it gets the longest curing period.
+  if (ordinal >= 1001 || ordinal <= 115) {
     return resolveTaskScheduleDays("HARVEST_DEC_1_JAN_15");
   }
 
   // Jan 16–31
-  if (ordinal >= 116 && ordinal <= 131) {
+  if (ordinal <= 131) {
     return resolveTaskScheduleDays("HARVEST_JAN_16_31");
   }
 
-  // February and later (including after 10 Feb)
   return resolveTaskScheduleDays("HARVEST_FEB");
-}
-
-/**
- * Post-strip lead days from dehaulming end, clamped so due is at least 1 day before harvest.
- */
-export function getPostStripOffset(dehaulmingEndDate: string, harvestDueDate: string) {
-  const requested = resolveTaskScheduleDays("STRIP_TEST_POST");
-  const candidateDue = addCalendarDays(dehaulmingEndDate, requested);
-
-  if (candidateDue < harvestDueDate) {
-    return requested;
-  }
-
-  // Clamp to the day before harvest; if harvest is same day as dehaulming, use 0 is invalid —
-  // fall back to 1 day after dehaulming only when harvest is at least 2 days out.
-  const maxOffset = calendarDaysBetween(dehaulmingEndDate, harvestDueDate) - 1;
-  return Math.max(1, maxOffset);
 }
 
 /** Whole calendar days from `from` to `to` (to - from). */
@@ -201,25 +156,16 @@ export function calendarDaysBetween(fromIso: string, toIso: string) {
   return Math.round((toUtc - fromUtc) / (24 * 60 * 60 * 1000));
 }
 
-export function shiftActivityWindow(
+/** Planting-based tasks are due a fixed number of days after the first planting date. */
+export function plantingWindow(
+  activity: PlantingBasedActivity,
   plantationStartDate: string,
   plantationEndDate: string | null,
-  offsetDays: number,
 ) {
-  const windowEnd = plantationEndDate ?? plantationStartDate;
+  const offsetDays = getPlantingBasedOffset(activity, plantationStartDate);
   const startDate = addCalendarDays(plantationStartDate, offsetDays);
-  const endDate = addCalendarDays(windowEnd, offsetDays);
-  return { startDate, endDate, dueDate: endDate };
-}
-
-/** Roguing is due a fixed number of days after the first planting date, not the last. */
-export function roguingWindow(plantationStartDate: string, plantationEndDate: string | null) {
-  const window = shiftActivityWindow(
-    plantationStartDate,
-    plantationEndDate,
-    getPlantingBasedOffset("ROUGING", plantationStartDate),
-  );
-  return { ...window, dueDate: window.startDate };
+  const endDate = addCalendarDays(plantationEndDate ?? plantationStartDate, offsetDays);
+  return { startDate, endDate, dueDate: startDate };
 }
 
 export function addCalendarDays(isoDate: string, days: number) {
@@ -233,11 +179,20 @@ export function addCalendarDays(isoDate: string, days: number) {
   return `${nextYear}-${nextMonth}-${nextDay}`;
 }
 
-/** Build post-dehaulming windows from an actual or planned dehaulming end date. */
-export function postDehaulmingWindows(dehaulmingEndDate: string) {
-  const harvestOffset = getHarvestCuringOffset(dehaulmingEndDate);
-  const harvest = shiftActivityWindow(dehaulmingEndDate, null, harvestOffset);
-  const postStripOffset = getPostStripOffset(dehaulmingEndDate, harvest.dueDate);
-  const postStrip = shiftActivityWindow(dehaulmingEndDate, null, postStripOffset);
-  return { postStrip, harvest };
+/**
+ * Curing runs from the last dehaulming day. The post-dehaulming strip test and the
+ * earliest harvest both fall on the day curing ends.
+ */
+export function curingSchedule(dehaulmingEndDate: string) {
+  const curingDays = getHarvestCuringOffset(dehaulmingEndDate);
+  return { curingDays, earliestHarvestDate: addCalendarDays(dehaulmingEndDate, curingDays) };
+}
+
+/** Longest gap between planting and dehaulming that still counts as the same crop. */
+const MAX_CROP_DAYS = 180;
+
+/** Whether an activity on a field belongs to the crop planted on `plantationStartDate`. */
+export function isSameCrop(plantationStartDate: string, activityDate: string) {
+  const days = calendarDaysBetween(plantationStartDate, activityDate);
+  return days >= 0 && days <= MAX_CROP_DAYS;
 }

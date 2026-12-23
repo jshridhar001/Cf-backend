@@ -17,8 +17,8 @@ import { farmerFields } from "@/db/schema/fields.js";
 import { fieldPlantations } from "@/db/schema/plantation.js";
 import { rescheduleFieldTasks } from "@/features/field-operations/field-task/field-task.service.js";
 import {
+  plantingWindow,
   resolveTaskScheduleDays,
-  roguingWindow,
 } from "@/features/field-operations/field-task/task-offsets.js";
 import { refreshTaskScheduleOverrides } from "@/features/field-operations/field-task/task-schedule-settings.js";
 
@@ -208,7 +208,7 @@ async function fixRoguingDueDates() {
           row.activityType === "ROUGING" && !correctedPlantationIds.includes(row.plantationId),
       );
       for (const row of openRoguing) {
-        const window = roguingWindow(row.plantedFrom, row.plantedTo);
+        const window = plantingWindow("ROUGING", row.plantedFrom, row.plantedTo);
         if (
           window.dueDate === row.dueDate &&
           window.startDate === row.startDate &&

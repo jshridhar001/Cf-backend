@@ -12,6 +12,7 @@ import { createdByWith, fieldEntryWith } from "@/features/field-operations/field
 import {
   rescheduleFieldTasks,
   scheduleFieldTasks,
+  syncDehaulmingTasks,
 } from "@/features/field-operations/field-task/field-task.service.js";
 import type {
   CreatePlantationBody,
@@ -248,6 +249,7 @@ export const plantationsService = {
           plantationStartDate: startDate,
           plantationEndDate: endDate,
         });
+        await syncDehaulmingTasks(tx, data.fieldId ?? existing.fieldId);
       }
 
       return updated.id;

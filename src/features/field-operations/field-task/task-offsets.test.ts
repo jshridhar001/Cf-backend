@@ -1,49 +1,42 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  addCalendarDays,
+  curingSchedule,
   getHarvestCuringOffset,
   getPlantingBasedOffset,
-  getPostStripOffset,
-  postDehaulmingWindows,
-  roguingWindow,
+  isSameCrop,
+  plantingWindow,
   setTaskScheduleOverrides,
-  shiftActivityWindow,
+  TASK_SCHEDULE_KEYS,
 } from "@/features/field-operations/field-task/task-offsets.js";
 
-describe("roguingWindow", () => {
-  it("is due offset days after the first planting date", () => {
-    assert.deepEqual(roguingWindow("2026-11-06", "2026-11-07"), {
+describe("plantingWindow", () => {
+  it("makes roguing due offset days after the first planting date", () => {
+    assert.deepEqual(plantingWindow("ROUGING", "2026-11-06", "2026-11-07"), {
       startDate: "2026-12-11",
       endDate: "2026-12-12",
       dueDate: "2026-12-11",
     });
-    assert.equal(roguingWindow("2026-10-20", "2026-10-25").dueDate, "2026-11-19");
-    assert.equal(roguingWindow("2026-11-20", "2026-11-24").dueDate, "2026-12-30");
-    assert.equal(roguingWindow("2026-12-01", null).dueDate, "2027-01-10");
-  });
-});
-
-describe("shiftActivityWindow", () => {
-  it("shifts the whole plantation window by an independent offset", () => {
-    assert.deepEqual(shiftActivityWindow("2026-11-03", "2026-11-05", 4), {
-      startDate: "2026-11-07",
-      endDate: "2026-11-09",
-      dueDate: "2026-11-09",
-    });
-    assert.deepEqual(shiftActivityWindow("2026-11-03", "2026-11-05", 8), {
-      startDate: "2026-11-11",
-      endDate: "2026-11-13",
-      dueDate: "2026-11-13",
-    });
+    assert.equal(plantingWindow("ROUGING", "2026-10-20", "2026-10-25").dueDate, "2026-11-19");
+    assert.equal(plantingWindow("ROUGING", "2026-11-20", "2026-11-24").dueDate, "2026-12-30");
+    assert.equal(plantingWindow("ROUGING", "2026-12-01", null).dueDate, "2027-01-10");
   });
 
-  it("uses a one-day window when the plantation has no end date", () => {
-    assert.deepEqual(shiftActivityWindow("2026-11-03", null, 4), {
-      startDate: "2026-11-07",
-      endDate: "2026-11-07",
-      dueDate: "2026-11-07",
+  it("makes the pre-dehaulming strip test due from the first planting date", () => {
+    assert.deepEqual(plantingWindow("STRIP_TEST_PRE_DEHAULMING", "2026-11-05", "2026-11-08"), {
+      startDate: "2026-12-30",
+      endDate: "2027-01-02",
+      dueDate: "2026-12-30",
     });
+    // Planting that crosses 19 Nov keeps the offset of its first day.
+    assert.equal(
+      plantingWindow("STRIP_TEST_PRE_DEHAULMING", "2026-11-18", "2026-11-21").dueDate,
+      "2027-01-12",
+    );
+    assert.equal(
+      plantingWindow("STRIP_TEST_PRE_DEHAULMING", "2026-11-19", null).dueDate,
+      "2027-01-18",
+    );
   });
 });
 
@@ -58,18 +51,14 @@ describe("getPlantingBasedOffset", () => {
     assert.equal(getPlantingBasedOffset("ROUGING", "2026-12-01"), 40);
   });
 
-  it("uses 55 days for pre-strip and dehaulming before 19 Nov", () => {
+  it("uses 55 days for the pre-dehaulming strip test before 19 Nov", () => {
     assert.equal(getPlantingBasedOffset("STRIP_TEST_PRE_DEHAULMING", "2026-10-20"), 55);
     assert.equal(getPlantingBasedOffset("STRIP_TEST_PRE_DEHAULMING", "2026-11-18"), 55);
-    assert.equal(getPlantingBasedOffset("DEHAULMING", "2026-10-20"), 55);
-    assert.equal(getPlantingBasedOffset("DEHAULMING", "2026-11-18"), 55);
   });
 
-  it("uses 60 days for pre-strip and dehaulming from 19 Nov onwards", () => {
+  it("uses 60 days for the pre-dehaulming strip test from 19 Nov onwards", () => {
     assert.equal(getPlantingBasedOffset("STRIP_TEST_PRE_DEHAULMING", "2026-11-19"), 60);
     assert.equal(getPlantingBasedOffset("STRIP_TEST_PRE_DEHAULMING", "2026-12-05"), 60);
-    assert.equal(getPlantingBasedOffset("DEHAULMING", "2026-11-19"), 60);
-    assert.equal(getPlantingBasedOffset("DEHAULMING", "2026-12-05"), 60);
   });
 });
 
@@ -79,6 +68,10 @@ describe("getHarvestCuringOffset", () => {
     assert.equal(getHarvestCuringOffset("2026-12-31"), 42);
     assert.equal(getHarvestCuringOffset("2027-01-01"), 42);
     assert.equal(getHarvestCuringOffset("2027-01-15"), 42);
+  });
+
+  it("uses 42 days when dehaulming is earlier than December", () => {
+    assert.equal(getHarvestCuringOffset("2026-11-30"), 42);
   });
 
   it("uses 35 days for dehaulming from 16–31 Jan", () => {
@@ -91,22 +84,6 @@ describe("getHarvestCuringOffset", () => {
     assert.equal(getHarvestCuringOffset("2027-02-10"), 27);
     assert.equal(getHarvestCuringOffset("2027-02-15"), 27);
     assert.equal(getHarvestCuringOffset("2027-03-01"), 27);
-  });
-});
-
-describe("getPostStripOffset", () => {
-  it("uses the configured lead days when that falls before harvest", () => {
-    const dehaulmingEnd = "2027-01-01";
-    const harvestDue = addCalendarDays(dehaulmingEnd, 42);
-    assert.equal(getPostStripOffset(dehaulmingEnd, harvestDue), 14);
-  });
-
-  it("clamps to one day before harvest when lead days would reach or pass harvest", () => {
-    const dehaulmingEnd = "2027-02-01";
-    const harvestDue = addCalendarDays(dehaulmingEnd, 5);
-    // Default lead is 14, which would land after harvest due (+5) → clamp to 4
-    assert.equal(getPostStripOffset(dehaulmingEnd, harvestDue), 4);
-    assert.equal(addCalendarDays(dehaulmingEnd, 4) < harvestDue, true);
   });
 });
 
@@ -123,11 +100,32 @@ describe("setTaskScheduleOverrides", () => {
   });
 });
 
-describe("postDehaulmingWindows", () => {
-  it("schedules post-strip before harvest advisory from dehaulming end", () => {
-    const { postStrip, harvest } = postDehaulmingWindows("2026-12-10");
-    assert.equal(harvest.dueDate, "2027-01-21"); // +42
-    assert.equal(postStrip.dueDate, "2026-12-24"); // +14
-    assert.equal(postStrip.dueDate < harvest.dueDate, true);
+describe("curingSchedule", () => {
+  it("counts curing from the last dehaulming day", () => {
+    assert.deepEqual(curingSchedule("2027-01-02"), {
+      curingDays: 42,
+      earliestHarvestDate: "2027-02-13",
+    });
+    assert.equal(curingSchedule("2027-01-15").earliestHarvestDate, "2027-02-26");
+    assert.equal(curingSchedule("2027-01-16").earliestHarvestDate, "2027-02-20");
+    assert.equal(curingSchedule("2027-01-31").earliestHarvestDate, "2027-03-07");
+    assert.equal(curingSchedule("2027-02-01").earliestHarvestDate, "2027-02-28");
+  });
+});
+
+describe("isSameCrop", () => {
+  it("ignores activities before planting or from another season", () => {
+    assert.equal(isSameCrop("2026-11-05", "2027-01-02"), true);
+    assert.equal(isSameCrop("2026-11-05", "2026-11-04"), false);
+    assert.equal(isSameCrop("2025-11-05", "2027-01-02"), false);
+  });
+});
+
+describe("TASK_SCHEDULE_KEYS", () => {
+  it("has no automatic dehaulming offset", () => {
+    assert.equal(
+      TASK_SCHEDULE_KEYS.some((key) => key.startsWith("DEHAULMING")),
+      false,
+    );
   });
 });

@@ -18,6 +18,7 @@ import type {
   StripTest,
   StripTestType,
 } from "@/features/field-operations/strip-test/strip-test.schema.js";
+import { findOverlappingTuberSizes } from "@/features/field-operations/strip-test/tuber-size-overlap.js";
 
 const INVALID_FIELD = "Invalid field.";
 const INVALID_TUBER_SIZE = "Invalid tuber size.";
@@ -75,7 +76,21 @@ function tuberSizeIds(stripTests: StripTest[]) {
   ];
 }
 
-async function assertReferences(tx: Transaction, fieldId: string, sizeIds: string[]) {
+function assertNoOverlappingSizes(stripTests: StripTest[], names: Map<string, string>) {
+  for (const [index, strip] of stripTests.entries()) {
+    const overlap = findOverlappingTuberSizes(
+      strip.tuberRecords.map((record) => names.get(record.tuberSizeId) ?? ""),
+    );
+    if (overlap) {
+      throw new StripTestWriteError(
+        `Strip ${index + 1}: "${overlap[0]}" and "${overlap[1]}" overlap, so tubers would be counted twice. Use only one of them.`,
+      );
+    }
+  }
+}
+
+async function assertReferences(tx: Transaction, fieldId: string, stripTests: StripTest[]) {
+  const sizeIds = tuberSizeIds(stripTests);
   const [field] = await tx
     .select({ id: farmerFields.id })
     .from(farmerFields)
@@ -91,13 +106,15 @@ async function assertReferences(tx: Transaction, fieldId: string, sizeIds: strin
   }
 
   const sizes = await tx
-    .select({ id: tuberSizes.id })
+    .select({ id: tuberSizes.id, name: tuberSizes.name })
     .from(tuberSizes)
     .where(inArray(tuberSizes.id, sizeIds));
 
   if (sizes.length !== sizeIds.length) {
     throw new StripTestWriteError(INVALID_TUBER_SIZE);
   }
+
+  assertNoOverlappingSizes(stripTests, new Map(sizes.map((size) => [size.id, size.name])));
 }
 
 async function insertStrips(
@@ -190,7 +207,7 @@ export const stripTestGroupsService = {
 
   async createStripTestGroup(data: CreateStripTestGroupBody, createdById: string) {
     const groupId = await db.transaction(async (tx) => {
-      await assertReferences(tx, data.fieldId, tuberSizeIds(data.stripTests));
+      await assertReferences(tx, data.fieldId, data.stripTests);
 
       const [created] = await tx
         .insert(fieldStripTestGroups)
@@ -221,7 +238,7 @@ export const stripTestGroupsService = {
         return undefined;
       }
 
-      await assertReferences(tx, data.fieldId, tuberSizeIds(data.stripTests));
+      await assertReferences(tx, data.fieldId, data.stripTests);
 
       await tx.delete(fieldStripTests).where(eq(fieldStripTests.groupId, id));
 
